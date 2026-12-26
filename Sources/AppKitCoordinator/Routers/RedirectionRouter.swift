@@ -12,7 +12,7 @@
 ///
 /// Create a RedirectionRouter from a parent router by providing a reference to that parent.
 /// Triggered routes of the RedirectionRouter will be redirected to this parent router according to the provided mapping.
-/// Please provide either a `map` closure in the initializer or override the `mapToParentRoute` method.
+/// Please provide either a `map` closure in the initializer or override the `mapToParentRoute(_:)` method.
 ///
 /// A RedirectionRouter has a viewController which is used in transitions,
 /// e.g. when you are presenting, pushing, or otherwise displaying it.
@@ -44,8 +44,8 @@ open class RedirectionRouter<ParentRoute: Routable, Route: Routable>: Router, Vi
     /// and an optional mapping.
     ///
     /// - Note:
-    ///     Make sure to either override `mapToSuperRoute` or to specify a closure for the `map` parameter.
-    ///     If you override `mapToSuperRoute`, the `map` parameter is ignored.
+    ///     Make sure to either override `mapToParentRoute(_:)` or to specify a closure for the `map` parameter.
+    ///     If you override `mapToParentRoute(_:)`, the `map` parameter is ignored.
     ///
     /// - Parameters:
     ///     - viewController:
@@ -73,10 +73,10 @@ open class RedirectionRouter<ParentRoute: Routable, Route: Routable>: Router, Vi
     }
 
     ///
-    /// Map RouteType to ParentRoute.
+    /// Maps a route to the parent router's route.
     ///
     /// This method is called when a route is triggered in the RedirectionRouter.
-    /// It is used to translate RouteType routes to the parent's routes which are then triggered in the parent router.
+    /// It is used to translate its routes to the parent's routes, which are then triggered in the parent router.
     ///
     /// - Parameter route:
     ///     The route to be mapped.

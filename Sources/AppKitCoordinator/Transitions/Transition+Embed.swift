@@ -176,14 +176,18 @@ extension Transition where ViewController: NSViewController {
             // presentable there.
             presentable.notifyPresented(from: containerViewController)
 
-            containerViewController.transition(
-                from: outgoingViewController,
-                to: incomingViewController,
-                options: context.options.animated ? viewTransitionOptions : []
-            ) {
-                MainActor.assumeIsolated {
-                    outgoingViewController.removeFromParent()
-                    completion()
+            // AppKit takes the duration and the timing function from the current animation
+            // context.
+            context.options.performWithAnimation {
+                containerViewController.transition(
+                    from: outgoingViewController,
+                    to: incomingViewController,
+                    options: context.options.animated ? viewTransitionOptions : []
+                ) {
+                    MainActor.assumeIsolated {
+                        outgoingViewController.removeFromParent()
+                        completion()
+                    }
                 }
             }
         }
