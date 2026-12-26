@@ -77,7 +77,7 @@ RV 的 iOS 端打开第二个窗口（iPad 多窗口、从文件打开）时已�
 ### 仓库
 
 - 新仓库 `Mx-Iris/swift-coordinator`（公开、MIT），本地放 `Personal/Library/Multi/swift-coordinator`。以 CocoaCoordinator 的提交历史为起点，旧 tag 不推，版本从 0.1.0 开始。
-- XCoordinator 的源码在一个提交里导入，提交信息记来源仓库与 commit；LICENSE 同时保留 Duc Pham Dinh 与 QuickBird Studios 的版权声明。
+- UIKit 端按落地步骤逐个文件改写自 XCoordinator，来源是 `MxIris-Library-Forks/XCoordinator` 的 `1d35f8b`（上游 `QuickBirdEng/XCoordinator` 未发布的 3.0 加 `@MainActor` 改动）；改写来的文件保留原作者的文件头，LICENSE 同时保留 Duc Pham Dinh 与 QuickBird Studios 的版权声明。
 
 ### 模块
 
