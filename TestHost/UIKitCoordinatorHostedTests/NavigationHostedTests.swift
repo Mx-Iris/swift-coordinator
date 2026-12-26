@@ -150,17 +150,16 @@ final class NavigationHostedTests: HostedTestCase {
         let pushedCoordinator = RecordingViewCoordinator()
         let animation = makeCustomAnimation()
         var stackAtCompletion: [UIViewController]?
-        var childCountAtCompletion: Int?
 
         coordinator.performTransition(.push(pushedCoordinator, animation: animation))
         coordinator.performTransition(.pop(), with: TransitionOptions(animated: animated)) {
             stackAtCompletion = navigationController.viewControllers
-            childCountAtCompletion = coordinator.children.count
         }
 
         try await waitUntil("the pop completes", file: file, line: line) { stackAtCompletion != nil }
         XCTAssertEqual(stackAtCompletion, [bottomViewController], file: file, line: line)
-        XCTAssertEqual(childCountAtCompletion, 0, file: file, line: line)
+        // Without animation UIKit removes the view only in the next layout pass, and reports it.
+        try await waitUntil("the popped coordinator is pruned", file: file, line: line) { coordinator.children.isEmpty }
         withExtendedLifetime(animation) {}
     }
 
