@@ -18,7 +18,8 @@ public protocol TransitionAnimation: UIViewControllerAnimatedTransitioning {
     /// that is not.
     ///
     /// `start()` may create a new one. From then until `cleanup()`, this returns the same
-    /// instance.
+    /// instance, and `nil` before and after: UIKit makes every transition interactive that has
+    /// an interaction controller.
     ///
     var interactionController: (any PercentDrivenInteractionController)? { get }
 
@@ -26,8 +27,8 @@ public protocol TransitionAnimation: UIViewControllerAnimatedTransitioning {
     /// interaction controller.
     func start()
 
-    /// Cleans up after an interactive transition has ended, for example by releasing the
-    /// interaction controller.
+    /// Cleans up after the interactive part of a transition has ended, for example by releasing
+    /// the interaction controller. Called once for each call to `start()`.
     func cleanup()
 }
 

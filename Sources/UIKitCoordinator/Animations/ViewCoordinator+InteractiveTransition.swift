@@ -18,7 +18,8 @@ extension ViewCoordinator {
     ///
     /// The route's transition must be created with its animation, and that animation be
     /// interactive, such as an `InteractiveTransitionAnimation`. Otherwise the transition is
-    /// performed from start to end.
+    /// performed from start to end. A transition that ends as soon as it starts, such as a push
+    /// outside a window or a presentation UIKit refuses, leaves the gesture nothing to drive.
     ///
     /// The route is reported to `completeTransition(for:)` and to `completedRoutes()` as if it
     /// had been triggered, unless the transition is cancelled.
@@ -52,17 +53,17 @@ extension ViewCoordinator {
                     animation = startTransition()
                 case .changed:
                     animation?.interactionController?.update(progress(recognizer))
-                case .ended:
-                    if shouldFinish(recognizer) {
-                        animation?.interactionController?.finish()
-                    } else {
-                        animation?.interactionController?.cancel()
+                case .ended, .cancelled, .failed:
+                    // Without an interaction controller the transition has ended already, or was
+                    // never interactive. Its completion cleans the animation up.
+                    if let startedAnimation = animation, let interactionController = startedAnimation.interactionController {
+                        if recognizer.state == .ended, shouldFinish(recognizer) {
+                            interactionController.finish()
+                        } else {
+                            interactionController.cancel()
+                        }
+                        startedAnimation.cleanup()
                     }
-                    animation?.cleanup()
-                    animation = nil
-                case .cancelled, .failed:
-                    animation?.interactionController?.cancel()
-                    animation?.cleanup()
                     animation = nil
                 case .possible:
                     break

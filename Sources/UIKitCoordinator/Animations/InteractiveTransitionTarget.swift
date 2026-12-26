@@ -61,6 +61,7 @@ final class InteractiveTransitionTarget: NSObject {
 final class InteractiveTransition {
     let animation: (any TransitionAnimation)?
     private(set) var isCancelled = false
+    private var hasEnded = false
 
     /// The one `animation` had when the transition started.
     private let interactionController: (any PercentDrivenInteractionController)?
@@ -82,7 +83,9 @@ final class InteractiveTransition {
     /// begin later, after a previous one or as a later step of a `.multiple` chain.
     ///
     func observeTransitionInProgress() {
-        guard let transitionCoordinator = viewControllers.lazy.compactMap({ $0.transitionCoordinator }).first,
+        // A transition found after this one has ended is another one.
+        guard !hasEnded,
+              let transitionCoordinator = viewControllers.lazy.compactMap({ $0.transitionCoordinator }).first,
               transitionCoordinator !== self.transitionCoordinator
         else { return }
         self.transitionCoordinator = transitionCoordinator
@@ -92,16 +95,18 @@ final class InteractiveTransition {
     }
 
     func cancelInteraction() {
-        guard let animation, transitionCoordinator?.isInteractive == true else { return }
-        animation.interactionController?.cancel()
+        guard let animation, let interactionController = animation.interactionController, transitionCoordinator?.isInteractive == true else { return }
+        interactionController.cancel()
         animation.cleanup()
     }
 
     /// Call once the transition has ended, finished or cancelled.
     func end() {
+        hasEnded = true
         // An interaction controller left behind would make the next transition with this
-        // animation wait for a gesture. A new gesture may have started the animation again.
-        guard let animation, let interactionController, animation.interactionController === interactionController else { return }
+        // animation wait for a gesture. With a different one, or none any more, the animation
+        // was cleaned up when the gesture ended, and a new gesture may have started it again.
+        guard let animation, animation.interactionController === interactionController else { return }
         animation.cleanup()
     }
 }
