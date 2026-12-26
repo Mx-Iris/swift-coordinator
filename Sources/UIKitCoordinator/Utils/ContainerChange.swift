@@ -26,6 +26,9 @@ final class ContainerChange {
     /// has happened after a few turns of the run loop.
     private static let maximumLookCount = 5
 
+    /// Those to look at again, in the order they were made.
+    private static var changesToLookAtAgain: [ContainerChange] = []
+
     private let containerViewController: UIViewController
     private let shownViewController: UIViewController?
     private let isAnimated: Bool
@@ -119,13 +122,25 @@ final class ContainerChange {
             }
         } else if lookCount < Self.maximumLookCount {
             lookCount += 1
-            Task {
-                try? await Task.sleep(nanoseconds: 10_000_000)
-                self.follow()
-            }
+            lookAgainSoon()
         } else {
             logger.warning("UIKit didn't make a change to \(String(describing: self.containerViewController), privacy: .public). It refuses to while the container is being presented, for example.")
             completion()
+        }
+    }
+
+    /// One timer serves all changes. UIKit can make several postponed ones in the same transition,
+    /// and with a timer each they would begin to wait for it, and complete, in any order.
+    private func lookAgainSoon() {
+        Self.changesToLookAtAgain.append(self)
+        guard Self.changesToLookAtAgain.count == 1 else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+            let containerChanges = Self.changesToLookAtAgain
+            Self.changesToLookAtAgain = []
+            for containerChange in containerChanges {
+                containerChange.follow()
+            }
         }
     }
 
