@@ -1,5 +1,5 @@
 import AppKit
-import CocoaCoordinator
+import AppKitCoordinator
 
 enum TestRoute: Routable, Equatable {
     case initial

@@ -1,8 +1,8 @@
 import XCTest
 import AppKit
 @preconcurrency import RxSwift
-import CocoaCoordinator
-import RxCocoaCoordinator
+import AppKitCoordinator
+import RxCoordinator
 
 enum RxTestRoute: Routable, Equatable {
     case first

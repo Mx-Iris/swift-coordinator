@@ -1,6 +1,6 @@
 import RxSwift
 import RxCocoa
-import CocoaCoordinator
+import AppKitCoordinator
 import Foundation
 
 @MainActor

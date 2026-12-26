@@ -1,19 +1,24 @@
-// swift-tools-version:6.1
-// The swift-tools-version declares the minimum version of Swift required to build this package.
+// swift-tools-version: 6.4
 
 import PackageDescription
 
 let package = Package(
-    name: "CocoaCoordinator",
-    platforms: [.macOS(.v11)],
+    name: "swift-coordinator",
+    platforms: [
+        .macOS(.v12),
+        .iOS(.v15),
+        .macCatalyst(.v15),
+        .tvOS(.v15),
+        .visionOS(.v1),
+    ],
     products: [
         .library(
-            name: "CocoaCoordinator",
-            targets: ["CocoaCoordinator"]
+            name: "AppKitCoordinator",
+            targets: ["AppKitCoordinator"]
         ),
         .library(
-            name: "RxCocoaCoordinator",
-            targets: ["RxCocoaCoordinator"]
+            name: "RxCoordinator",
+            targets: ["RxCoordinator"]
         ),
     ],
     traits: [
@@ -37,36 +42,36 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "CocoaCoordinator",
+            name: "AppKitCoordinator",
             dependencies: [
                 .product(
                     name: "ObjCRuntimeToolbox",
                     package: "FrameworkToolbox",
-                    condition: .when(traits: ["StateRestoration"])
+                    condition: .when(platforms: [.macOS], traits: ["StateRestoration"])
                 ),
             ]
         ),
         .target(
-            name: "RxCocoaCoordinator", dependencies: [
-                "CocoaCoordinator",
+            name: "RxCoordinator",
+            dependencies: [
+                "AppKitCoordinator",
                 .product(name: "RxSwift", package: "RxSwift"),
                 .product(name: "RxCocoa", package: "RxSwift"),
             ]
         ),
         .testTarget(
-            name: "CocoaCoordinatorTests",
-            dependencies: ["CocoaCoordinator"]
+            name: "AppKitCoordinatorTests",
+            dependencies: ["AppKitCoordinator"]
         ),
         .testTarget(
-            name: "RxCocoaCoordinatorTests",
+            name: "RxCoordinatorTests",
             dependencies: [
-                "CocoaCoordinator",
-                "RxCocoaCoordinator",
+                "AppKitCoordinator",
+                "RxCoordinator",
                 .product(name: "RxSwift", package: "RxSwift"),
             ]
         ),
     ],
-    // Tools version 6 defaults targets to the Swift 6 language mode; the package
-    // has not been migrated, so it stays in Swift 5 mode.
+    // Stays in the Swift 5 mode until both platform modules pass their behaviour tests.
     swiftLanguageModes: [.v5]
 )

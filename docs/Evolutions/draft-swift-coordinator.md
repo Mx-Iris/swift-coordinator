@@ -1,12 +1,12 @@
 # Draft - swift-coordinator：AppKit 与 UIKit 共用的协调器库
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-26
 - **最后更新**: 2026-12-26
 - **所属愿景**: 无
 - **关联提案**: 同批起草：RuntimeViewer 仓库的《迁移到 swift-coordinator》（`Documentations/Evolutions/draft-adopt-swift-coordinator.md`）。它的试迁排在本提案检查点 C1 之后，本提案的发版与归档排在它的验收之后。本库前序：[协调器核心抽象收敛](0002-core-abstraction-consolidation.md)、[公开 API 细节清理与 Rx 扩展对齐](0003-public-api-surface-cleanup.md)
-- **实现分支 / PR**: 新仓库 `Mx-Iris/swift-coordinator` 的 `feature/uikit-support`（步骤 1 建仓后切出）
+- **实现分支 / PR**: `feature/uikit-support`
 - **配套文档**: 待定 —— 落地时登记新仓库的 README、`docs/MigratingToSwiftCoordinator.md`
 - **网页版**: 同目录同名的 `.html`
 

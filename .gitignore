@@ -38,3 +38,6 @@ Carthage/Build
 Example/
 .swiftpm
 .build
+
+# Worktrees of this repository
+.worktrees/

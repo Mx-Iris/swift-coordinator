@@ -1,6 +1,6 @@
 import XCTest
 import AppKit
-import CocoaCoordinator
+import AppKitCoordinator
 
 @MainActor
 final class CoordinatorTests: XCTestCase {

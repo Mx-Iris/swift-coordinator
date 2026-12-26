@@ -3,7 +3,7 @@
 import XCTest
 import AppKit
 import ObjectiveC
-@testable import CocoaCoordinator
+@testable import AppKitCoordinator
 
 // MARK: - Test doubles
 
