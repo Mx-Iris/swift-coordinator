@@ -65,10 +65,10 @@ extension UISplitViewController {
     }
 
     /// The column that `viewController` has been put in, whether or not it is visible.
-    fileprivate func column(showing viewController: UIViewController) -> Column? {
+    func column(showing viewController: UIViewController) -> Column? {
         // UIKit raises an exception for columns in the other styles.
         if style == .doubleColumn || style == .tripleColumn {
-            let columns: [Column] = style == .tripleColumn ? [.primary, .supplementary, .secondary] : [.primary, .secondary]
+            let columns: [Column] = style == .tripleColumn ? [.primary, .supplementary, .secondary, .compact] : [.primary, .secondary, .compact]
             return columns.first { self.viewController(for: $0) === viewController }
         }
         if viewControllers.first === viewController { return .primary }

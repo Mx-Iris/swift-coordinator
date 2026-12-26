@@ -724,6 +724,8 @@ struct InteractivePopGestureTests {
             handler = InteractivePopGestureHandler(gestureRecognizer: gestureRecognizer, animationDelegate: coordinator.animationDelegate)
             handler.takeOver()
             gestureRecognizer.targetChanges = []
+            // The pop's own, which UIKit makes interactive.
+            navigationController.transitionCoordinatorOfNextChange = SimulatedTransitionCoordinator(isInteractive: true)
         }
 
         /// Sends the action UIKit would send for a new state.
@@ -932,10 +934,7 @@ private final class SimulatedNavigationController: UINavigationController {
         switch changeOutcome {
         case .made:
             super.pushViewController(viewController, animated: animated)
-            if let transitionCoordinatorOfNextChange {
-                simulatedTransitionCoordinator = transitionCoordinatorOfNextChange
-                self.transitionCoordinatorOfNextChange = nil
-            }
+            startTransitionOfNextChange()
         case .postponed:
             simulatedTransitionCoordinator?.animate(alongsideTransition: nil) { _ in
                 self.pushAfterTransition(viewController)
@@ -943,6 +942,18 @@ private final class SimulatedNavigationController: UINavigationController {
         case .refused:
             break
         }
+    }
+
+    override func popViewController(animated: Bool) -> UIViewController? {
+        let poppedViewController = super.popViewController(animated: animated)
+        startTransitionOfNextChange()
+        return poppedViewController
+    }
+
+    private func startTransitionOfNextChange() {
+        guard let transitionCoordinatorOfNextChange else { return }
+        simulatedTransitionCoordinator = transitionCoordinatorOfNextChange
+        self.transitionCoordinatorOfNextChange = nil
     }
 
     private func pushAfterTransition(_ viewController: UIViewController) {

@@ -32,8 +32,8 @@ package final class InteractivePopGestureHandler: NSObject {
     /// The animation of the pop in progress. `nil` while UIKit's target handles the gesture.
     private var popAnimation: (any TransitionAnimation)?
 
-    /// The one `popAnimation` got when the gesture began.
-    private var interactionController: (any PercentDrivenInteractionController)?
+    /// The pop the gesture has started, until the gesture ends.
+    private var interactiveTransition: InteractiveTransition?
     private var hasReplacedSystemTarget = false
 
     package init(gestureRecognizer: UIGestureRecognizer, animationDelegate: NavigationAnimationDelegate) {
@@ -84,36 +84,47 @@ package final class InteractivePopGestureHandler: NSObject {
     private func handlePopGesture(_ gestureRecognizer: UIGestureRecognizer) {
         guard let popAnimation, let animationDelegate, let panGestureRecognizer = gestureRecognizer as? UIPanGestureRecognizer else { return }
         let transitionProgress = progress(of: panGestureRecognizer)
-        if panGestureRecognizer.state == .began {
-            popAnimation.start()
-            interactionController = popAnimation.interactionController
-            _ = animationDelegate.navigationController?.popViewController(animated: true)
-            return
-        }
-        // Another one belongs to a later transition with the same animation.
-        guard popAnimation.interactionController === interactionController else { return }
+        // Before anything that may cancel it.
+        interactiveTransition?.observeTransitionInProgress()
 
         switch panGestureRecognizer.state {
+        case .began:
+            interactiveTransition = animationDelegate.navigationController.map { startPop(of: $0, with: popAnimation) }
         case .changed:
-            interactionController?.update(transitionProgress)
+            interactiveTransition?.updateInteraction(transitionProgress)
         case .ended:
             let velocity = panGestureRecognizer.velocity(in: panGestureRecognizer.view).x * trailingDirection(of: panGestureRecognizer)
             if velocity > animationDelegate.velocityThreshold || transitionProgress > animationDelegate.transitionProgressThreshold {
-                interactionController?.finish()
+                interactiveTransition?.finishInteraction()
             } else {
-                interactionController?.cancel()
+                interactiveTransition?.cancelInteraction()
             }
-            popAnimation.cleanup()
-            interactionController = nil
+            interactiveTransition = nil
         case .cancelled, .failed:
-            interactionController?.cancel()
-            popAnimation.cleanup()
-            interactionController = nil
-        case .began, .possible:
+            interactiveTransition?.cancelInteraction()
+            interactiveTransition = nil
+        case .possible:
             break
         @unknown default:
             break
         }
+    }
+
+    /// Pops the top view controller, and returns the transition for the gesture to drive. It
+    /// takes care of a gesture that ends before UIKit has asked for the interaction controller.
+    private func startPop(of navigationController: UINavigationController, with popAnimation: any TransitionAnimation) -> InteractiveTransition {
+        popAnimation.start()
+        let poppedViewController = navigationController.topViewController
+        let interactiveTransition = InteractiveTransition(animation: popAnimation, viewControllers: [navigationController])
+        navigationController.changeStackForTransition(
+            animated: true,
+            isInPlace: { poppedViewController.map { !navigationController.viewControllers.contains($0) } ?? true },
+            completion: { interactiveTransition.end() }
+        ) { isAnimated in
+            _ = navigationController.popViewController(animated: isAnimated)
+        }
+        interactiveTransition.observeTransitionInProgress()
+        return interactiveTransition
     }
 
     private func progress(of panGestureRecognizer: UIPanGestureRecognizer) -> CGFloat {

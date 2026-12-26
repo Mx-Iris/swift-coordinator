@@ -107,7 +107,7 @@ extension UIViewController {
         return presentedViewController.topmostViewControllerForPresenting
     }
 
-    private var isPresentedAndStaying: Bool {
+    var isPresentedAndStaying: Bool {
         presentingViewController != nil && !isBeingDismissed
     }
 }
