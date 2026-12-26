@@ -21,6 +21,10 @@ let package = Package(
             targets: ["AppKitCoordinator"]
         ),
         .library(
+            name: "UIKitCoordinator",
+            targets: ["UIKitCoordinator"]
+        ),
+        .library(
             name: "RxCoordinator",
             targets: ["RxCoordinator"]
         ),
@@ -69,10 +73,18 @@ let package = Package(
             ]
         ),
         .target(
+            name: "UIKitCoordinator",
+            dependencies: [
+                "SwiftCoordinator",
+                "CoordinatorSupport",
+            ]
+        ),
+        .target(
             name: "RxCoordinator",
             dependencies: [
                 "SwiftCoordinator",
                 "AppKitCoordinator",
+                "UIKitCoordinator",
                 .product(name: "RxSwift", package: "RxSwift"),
                 .product(name: "RxCocoa", package: "RxSwift"),
             ]
@@ -86,9 +98,14 @@ let package = Package(
             dependencies: ["AppKitCoordinator"]
         ),
         .testTarget(
+            name: "UIKitCoordinatorTests",
+            dependencies: ["UIKitCoordinator"]
+        ),
+        .testTarget(
             name: "RxCoordinatorTests",
             dependencies: [
                 "AppKitCoordinator",
+                "UIKitCoordinator",
                 "RxCoordinator",
                 .product(name: "RxSwift", package: "RxSwift"),
             ]
