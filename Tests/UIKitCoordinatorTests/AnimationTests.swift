@@ -1,0 +1,619 @@
+#if canImport(UIKit)
+
+import Testing
+import UIKit
+import UIKitCoordinator
+
+// MARK: - Animations
+
+@MainActor
+@Suite("Transition animations")
+struct TransitionAnimationTests {
+    @Test("a static animation performs its closure and is never interactive")
+    func staticAnimation() {
+        let transitionContext = SimulatedTransitionContext()
+        var animatedContexts: [ObjectIdentifier] = []
+        let animation = StaticTransitionAnimation(duration: 0.4) { animatedContexts.append(ObjectIdentifier($0)) }
+
+        animation.start()
+        animation.animateTransition(using: transitionContext)
+
+        #expect(animation.transitionDuration(using: transitionContext) == 0.4)
+        #expect(animatedContexts == [ObjectIdentifier(transitionContext)])
+        #expect(animation.interactionController == nil)
+    }
+
+    @Test("an interactive animation has an interaction controller from start to cleanup, a new one each time")
+    func interactionControllerLifetime() {
+        let animation = InteractiveTransitionAnimation(duration: 0.4) { _ in }
+        #expect(animation.interactionController == nil)
+
+        animation.start()
+        let firstInteractionController = animation.interactionController
+        #expect(firstInteractionController is UIPercentDrivenInteractiveTransition)
+        #expect(animation.interactionController === firstInteractionController)
+
+        animation.cleanup()
+        #expect(animation.interactionController == nil)
+
+        animation.start()
+        #expect(animation.interactionController != nil)
+        #expect(animation.interactionController !== firstInteractionController)
+    }
+
+    @Test("a static animation can be made interactive")
+    func interactiveAnimationFromAStaticOne() {
+        let interactionController = UIPercentDrivenInteractiveTransition()
+        var animationCount = 0
+        let staticAnimation = StaticTransitionAnimation(duration: 0.4) { _ in animationCount += 1 }
+        let animation = InteractiveTransitionAnimation(staticAnimation) { interactionController }
+
+        animation.start()
+        animation.animateTransition(using: SimulatedTransitionContext())
+
+        #expect(animation.transitionDuration(using: nil) == 0.4)
+        #expect(animationCount == 1)
+        #expect(animation.interactionController === interactionController)
+    }
+
+    @Test("an interruptible animation gives UIKit one animator for the whole transition")
+    func interruptibleAnimatorIsKept() {
+        let animator = RecordingAnimator()
+        var creationCount = 0
+        let animation = InterruptibleTransitionAnimation(duration: 0.4, makeInterruptibleAnimator: { _ in
+            creationCount += 1
+            return animator
+        })
+        let transitionContext = SimulatedTransitionContext()
+
+        // Through the protocol, the way UIKit finds the method.
+        let animatedTransitioning: any UIViewControllerAnimatedTransitioning = animation
+        let interruptibleAnimator = animatedTransitioning.interruptibleAnimator?(using: transitionContext)
+        animatedTransitioning.animateTransition(using: transitionContext)
+
+        #expect(interruptibleAnimator === animator)
+        #expect(creationCount == 1)
+        #expect(animator.startCount == 1)
+    }
+
+    @Test("every transition gets an animator of its own, even when the previous one never finished", arguments: [true, false])
+    func nextTransitionGetsANewAnimator(finishesFirstAnimator: Bool) {
+        let animation = InterruptibleTransitionAnimation(duration: 0.4, makeInterruptibleAnimator: { _ in RecordingAnimator() })
+        let firstTransitionContext = SimulatedTransitionContext()
+        let secondTransitionContext = SimulatedTransitionContext()
+
+        let firstAnimator = animation.interruptibleAnimator(using: firstTransitionContext)
+        if finishesFirstAnimator {
+            firstAnimator.finishAnimation(at: .current)
+        }
+        let secondAnimator = animation.interruptibleAnimator(using: secondTransitionContext)
+
+        #expect(secondAnimator !== firstAnimator)
+        #expect(animation.interruptibleAnimator(using: secondTransitionContext) === secondAnimator)
+    }
+
+    @Test("an animator that has finished is released")
+    func finishedAnimatorIsReleased() {
+        let animation = InterruptibleTransitionAnimation(duration: 0.4, makeInterruptibleAnimator: { _ in RecordingAnimator() })
+        let transitionContext = SimulatedTransitionContext()
+        weak var releasedAnimator: RecordingAnimator?
+        func animateAndFinish() {
+            let animator = animation.interruptibleAnimator(using: transitionContext) as? RecordingAnimator
+            releasedAnimator = animator
+            #expect(animator != nil)
+            animator?.finishAnimation(at: .end)
+        }
+
+        autoreleasepool { animateAndFinish() }
+
+        #expect(releasedAnimator == nil)
+    }
+
+    @Test("a push uses the given animation, the pop its dismissal animation, and default resets both")
+    func navigationUsesTheGivenAnimation() throws {
+        let presentationAnimation = StaticTransitionAnimation(duration: 0) { _ in }
+        let dismissalAnimation = StaticTransitionAnimation(duration: 0) { _ in }
+        let animation = ViewControllerAnimation(presentation: presentationAnimation, dismissal: dismissalAnimation)
+        let coordinator = InteractiveNavigationCoordinator()
+        let bottomViewController = UIViewController()
+        let pushedViewController = UIViewController()
+        let withoutAnimating = TransitionOptions(animated: false)
+        coordinator.performTransition(.push(bottomViewController), with: withoutAnimating)
+        coordinator.performTransition(.push(pushedViewController, animation: animation), with: withoutAnimating)
+        let navigationDelegate = try #require(coordinator.rootViewController.delegate)
+
+        func animationController(for operation: UINavigationController.Operation) -> (any UIViewControllerAnimatedTransitioning)? {
+            let isPush = operation == .push
+            return navigationDelegate.navigationController?(
+                coordinator.rootViewController,
+                animationControllerFor: operation,
+                from: isPush ? bottomViewController : pushedViewController,
+                to: isPush ? pushedViewController : bottomViewController
+            )
+        }
+        #expect(animationController(for: .push) === presentationAnimation)
+        #expect(animationController(for: .pop) === dismissalAnimation)
+
+        coordinator.performTransition(.set([bottomViewController, pushedViewController], animation: .default), with: withoutAnimating)
+        #expect(animationController(for: .push) == nil)
+        #expect(animationController(for: .pop) == nil)
+    }
+}
+
+// MARK: - Interactive transitions
+
+@MainActor
+@Suite("Interactive transitions")
+struct InteractiveTransitionTests {
+    ///
+    /// A coordinator whose route pushes with an interactive animation.
+    ///
+    /// The navigation controller stands in for UIKit: it keeps an animated push in progress
+    /// until `finishTransition()`, and takes a push back that the interaction controller has
+    /// cancelled.
+    ///
+    @MainActor
+    private final class Fixture {
+        let coordinator = InteractiveNavigationCoordinator()
+        let gestureRecognizer = SimulatedGestureRecognizer()
+        let pushedCoordinator = TestViewCoordinator()
+        private(set) var interactionEvents: [String] = []
+
+        /// Retained here, because view controllers reference their animation weakly.
+        private(set) lazy var pushAnimation = InteractiveTransitionAnimation(
+            duration: 0,
+            performAnimation: { _ in },
+            makeInteractionController: { [weak self] in self?.makeInteractionController() }
+        )
+        private lazy var animation = ViewControllerAnimation(presentation: pushAnimation, dismissal: nil)
+
+        var navigationController: InteractiveNavigationController { coordinator.navigationController }
+        var isPushed: Bool { navigationController.viewControllers.contains(pushedCoordinator.rootViewController) }
+
+        init() {
+            coordinator.performTransition(.push(UIViewController()), with: TransitionOptions(animated: false))
+            coordinator.transitionProvider = { [unowned self] _ in .push(pushedCoordinator, animation: animation) }
+        }
+
+        func registerGesture(shouldFinish: Bool = true, completion: PresentationHandler? = nil) {
+            coordinator.registerInteractiveTransition(
+                for: .next,
+                triggeredBy: gestureRecognizer,
+                progress: { $0.simulatedProgress },
+                shouldFinish: { _ in shouldFinish },
+                completion: completion
+            )
+        }
+
+        private func makeInteractionController() -> RecordingInteractionController {
+            let interactionController = RecordingInteractionController()
+            interactionController.onEvent = { [weak self] event in
+                self?.interactionEvents.append(event)
+                guard event == "finish" || event == "cancel" else { return }
+                self?.navigationController.transitionInProgress?.endInteraction(isCancelled: event == "cancel")
+            }
+            return interactionController
+        }
+    }
+
+    @Test("a gesture performs the route, drives its animation and finishes it")
+    func gestureDrivesTheTransition() {
+        let fixture = Fixture()
+        var completionCount = 0
+        fixture.registerGesture { completionCount += 1 }
+
+        fixture.gestureRecognizer.send(.began)
+        #expect(fixture.isPushed)
+        fixture.gestureRecognizer.send(.changed, progress: 0.25)
+        fixture.gestureRecognizer.send(.ended, progress: 0.75)
+
+        #expect(fixture.interactionEvents == ["update 0.25", "finish"])
+        #expect(completionCount == 0)
+        fixture.navigationController.finishTransition()
+        #expect(completionCount == 1)
+        #expect(fixture.isPushed)
+    }
+
+    @Test("the route is reported once, when its transition has finished")
+    func finishedRouteIsReported() {
+        let fixture = Fixture()
+        fixture.registerGesture()
+        var observedRoutes: [TestRoute] = []
+        _ = fixture.coordinator.addCompletedRouteObserver { observedRoutes.append($0) }
+
+        fixture.gestureRecognizer.send(.began)
+        fixture.gestureRecognizer.send(.ended)
+        #expect(observedRoutes.isEmpty)
+        fixture.navigationController.finishTransition()
+
+        #expect(observedRoutes == [.next])
+        #expect(fixture.coordinator.hookRoutes == [.next])
+    }
+
+    @Test("a cancelled transition calls the completion but does not report the route", arguments: [UIGestureRecognizer.State.ended, .cancelled])
+    func cancelledRouteIsNotReported(finalState: UIGestureRecognizer.State) {
+        let fixture = Fixture()
+        var completionCount = 0
+        // A gesture the system cancels does not ask whether to finish.
+        fixture.registerGesture(shouldFinish: finalState == .cancelled) { completionCount += 1 }
+        var observedRoutes: [TestRoute] = []
+        _ = fixture.coordinator.addCompletedRouteObserver { observedRoutes.append($0) }
+
+        fixture.gestureRecognizer.send(.began)
+        fixture.gestureRecognizer.send(finalState)
+        fixture.navigationController.finishTransition()
+
+        #expect(fixture.interactionEvents == ["cancel"])
+        #expect(completionCount == 1)
+        #expect(observedRoutes.isEmpty)
+        #expect(fixture.coordinator.hookRoutes.isEmpty)
+        #expect(fixture.coordinator.children.isEmpty)
+    }
+
+    @Test("a route whose transition starts only after the gesture began is not reported when it is cancelled")
+    func laterTransitionIsFollowed() {
+        let fixture = Fixture()
+        let driver = ManualTransitionDriver()
+        let makePush = fixture.coordinator.transitionProvider
+        fixture.coordinator.transitionProvider = { route in .multiple(driver.makeTransition(), makePush(route)) }
+        fixture.registerGesture(shouldFinish: false)
+
+        fixture.gestureRecognizer.send(.began)
+        #expect(!fixture.isPushed)
+        driver.finish()
+        #expect(fixture.isPushed)
+        fixture.gestureRecognizer.send(.ended)
+        fixture.navigationController.finishTransition()
+
+        #expect(fixture.interactionEvents == ["cancel"])
+        #expect(fixture.coordinator.hookRoutes.isEmpty)
+    }
+
+    @Test("a transition without an interactive animation is performed once and reported")
+    func plainTransitionIsPerformed() {
+        let coordinator = InteractiveNavigationCoordinator()
+        let pushedViewController = UIViewController()
+        coordinator.transitionProvider = { _ in .push(pushedViewController) }
+        let gestureRecognizer = SimulatedGestureRecognizer()
+        coordinator.registerInteractiveTransition(for: .next, triggeredBy: gestureRecognizer, progress: { _ in 0 }, shouldFinish: { _ in false })
+
+        gestureRecognizer.send(.began)
+        gestureRecognizer.send(.changed)
+        gestureRecognizer.send(.ended)
+        coordinator.navigationController.finishTransition()
+
+        #expect(coordinator.navigationController.viewControllers == [pushedViewController])
+        #expect(coordinator.hookRoutes == [.next])
+    }
+
+    @Test("a handler decides when the transition starts, and drives the animation it gets")
+    func handlerDrivesTheTransition() {
+        let fixture = Fixture()
+        var animation: (any TransitionAnimation)?
+        fixture.coordinator.registerInteractiveTransition(for: .next, triggeredBy: fixture.gestureRecognizer, handler: { recognizer, startTransition in
+            guard recognizer.state == .changed else { return }
+            if let animation {
+                animation.interactionController?.finish()
+            } else if recognizer.simulatedProgress > 0.1 {
+                animation = startTransition()
+            }
+        })
+
+        fixture.gestureRecognizer.send(.began)
+        fixture.gestureRecognizer.send(.changed, progress: 0.05)
+        #expect(!fixture.isPushed)
+        fixture.gestureRecognizer.send(.changed, progress: 0.2)
+        #expect(fixture.isPushed)
+        #expect(animation === fixture.pushAnimation)
+        fixture.gestureRecognizer.send(.changed, progress: 0.3)
+        fixture.navigationController.finishTransition()
+
+        #expect(fixture.interactionEvents == ["finish"])
+        #expect(fixture.coordinator.hookRoutes == [.next])
+        // The handler never cleaned up. Left behind, the interaction controller would make the
+        // next push with this animation wait for a gesture.
+        #expect(fixture.pushAnimation.interactionController == nil)
+    }
+
+    // MARK: Unregistering
+
+    @Test("once unregistered, a gesture no longer performs the route")
+    func unregisteredGestureDoesNothing() {
+        let fixture = Fixture()
+        fixture.registerGesture()
+        fixture.registerGesture()
+        let otherGestureRecognizer = SimulatedGestureRecognizer()
+        fixture.coordinator.registerInteractiveTransition(for: .next, triggeredBy: otherGestureRecognizer, progress: { _ in 0 }, shouldFinish: { _ in true })
+        #expect(fixture.gestureRecognizer.targetCount == 2)
+
+        fixture.coordinator.unregisterInteractiveTransitions(triggeredBy: fixture.gestureRecognizer)
+        fixture.gestureRecognizer.send(.began)
+
+        #expect(fixture.gestureRecognizer.targetCount == 0)
+        #expect(!fixture.isPushed)
+
+        otherGestureRecognizer.send(.began)
+        #expect(fixture.isPushed)
+        fixture.navigationController.finishTransition()
+    }
+
+    @Test("unregistering keeps the targets of other owners")
+    func unregisteringKeepsOtherTargets() {
+        let fixture = Fixture()
+        let otherCoordinator = InteractiveNavigationCoordinator()
+        otherCoordinator.registerInteractiveTransition(for: .next, triggeredBy: fixture.gestureRecognizer, progress: { _ in 0 }, shouldFinish: { _ in true })
+        fixture.registerGesture()
+
+        fixture.coordinator.unregisterInteractiveTransitions(triggeredBy: fixture.gestureRecognizer)
+
+        #expect(fixture.gestureRecognizer.targetCount == 1)
+        otherCoordinator.unregisterInteractiveTransitions(triggeredBy: fixture.gestureRecognizer)
+        #expect(fixture.gestureRecognizer.targetCount == 0)
+    }
+
+    @Test("unregistering during a gesture cancels the transition it drives")
+    func unregisteringCancelsTheInteraction() {
+        let fixture = Fixture()
+        fixture.registerGesture()
+        fixture.gestureRecognizer.send(.began)
+
+        fixture.coordinator.unregisterInteractiveTransitions(triggeredBy: fixture.gestureRecognizer)
+        fixture.navigationController.finishTransition()
+
+        #expect(fixture.interactionEvents == ["cancel"])
+        #expect(!fixture.isPushed)
+        #expect(fixture.coordinator.hookRoutes.isEmpty)
+    }
+
+    @Test("unregistering after a gesture leaves the transition it finished alone")
+    func unregisteringKeepsAFinishedInteraction() {
+        let fixture = Fixture()
+        fixture.registerGesture()
+        fixture.gestureRecognizer.send(.began)
+        fixture.gestureRecognizer.send(.ended)
+
+        fixture.coordinator.unregisterInteractiveTransitions(triggeredBy: fixture.gestureRecognizer)
+        fixture.navigationController.finishTransition()
+
+        #expect(fixture.interactionEvents == ["finish"])
+        #expect(fixture.coordinator.hookRoutes == [.next])
+    }
+
+    @Test("a registration does not keep the coordinator alive, and its gesture does nothing afterwards")
+    func registrationDoesNotRetainTheCoordinator() {
+        let gestureRecognizer = SimulatedGestureRecognizer()
+        weak var releasedCoordinator: TestViewCoordinator?
+        var performedCount = 0
+        func registerAndRelease() {
+            let coordinator = TestViewCoordinator { _ in
+                performedCount += 1
+                return .none()
+            }
+            coordinator.registerInteractiveTransition(for: .next, triggeredBy: gestureRecognizer, progress: { _ in 0 }, shouldFinish: { _ in true })
+            releasedCoordinator = coordinator
+            gestureRecognizer.send(.began)
+            gestureRecognizer.send(.ended)
+        }
+
+        autoreleasepool { registerAndRelease() }
+        #expect(performedCount == 1)
+        #expect(releasedCoordinator == nil)
+
+        gestureRecognizer.send(.began)
+        #expect(performedCount == 1)
+    }
+}
+
+// MARK: - Stand-ins
+
+private final class InteractiveNavigationCoordinator: NavigationCoordinator<TestRoute> {
+    var transitionProvider: @MainActor (TestRoute) -> NavigationTransition = { _ in .none() }
+    let navigationController = InteractiveNavigationController()
+    private(set) var hookRoutes: [TestRoute] = []
+
+    init() {
+        super.init(rootViewController: navigationController, initialRoute: nil)
+    }
+
+    override func prepareTransition(for route: TestRoute) -> NavigationTransition {
+        transitionProvider(route)
+    }
+
+    override func completeTransition(for route: TestRoute) {
+        hookRoutes.append(route)
+    }
+}
+
+/// A navigation controller whose animated pushes last until the test ends them. Every test has
+/// to: a transition that drops its completion stops the test process.
+private final class InteractiveNavigationController: UINavigationController {
+    private(set) var transitionInProgress: InteractiveTransitionCoordinator?
+
+    override var transitionCoordinator: (any UIViewControllerTransitionCoordinator)? { transitionInProgress }
+
+    override func pushViewController(_ viewController: UIViewController, animated: Bool) {
+        // Outside a window, UIKit postpones every change that follows an animated one.
+        super.pushViewController(viewController, animated: false)
+        if animated {
+            transitionInProgress = InteractiveTransitionCoordinator()
+        }
+    }
+
+    /// Ends the push in progress, as UIKit does once the animation has run to its end or back.
+    func finishTransition() {
+        guard let transitionInProgress else { return }
+        self.transitionInProgress = nil
+        if transitionInProgress.isCancelled {
+            _ = popViewController(animated: false)
+        }
+        transitionInProgress.finish()
+    }
+}
+
+/// A transition in progress that starts out interactive.
+private final class InteractiveTransitionCoordinator: NSObject, UIViewControllerTransitionCoordinator {
+    private var completions: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
+    private var interactionChangeHandlers: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
+
+    private(set) var isInteractive = true
+    private(set) var isCancelled = false
+
+    /// What an interaction controller's `finish()` or `cancel()` leads to.
+    func endInteraction(isCancelled: Bool) {
+        self.isCancelled = isCancelled
+        isInteractive = false
+        interactionChangeHandlers.forEach { $0(self) }
+    }
+
+    func finish() {
+        let pendingCompletions = completions
+        completions = []
+        interactionChangeHandlers = []
+        pendingCompletions.forEach { $0(self) }
+    }
+
+    @discardableResult
+    func animate(
+        alongsideTransition animation: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?,
+        completion: ((any UIViewControllerTransitionCoordinatorContext) -> Void)? = nil
+    ) -> Bool {
+        if let completion {
+            completions.append(completion)
+        }
+        return true
+    }
+
+    func animateAlongsideTransition(
+        in view: UIView?,
+        animation: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?,
+        completion: ((any UIViewControllerTransitionCoordinatorContext) -> Void)? = nil
+    ) -> Bool {
+        animate(alongsideTransition: animation, completion: completion)
+    }
+
+    #if !os(visionOS)
+    func notifyWhenInteractionEnds(_ handler: @escaping (any UIViewControllerTransitionCoordinatorContext) -> Void) {}
+    #endif
+
+    func notifyWhenInteractionChanges(_ handler: @escaping (any UIViewControllerTransitionCoordinatorContext) -> Void) {
+        interactionChangeHandlers.append(handler)
+    }
+
+    let isAnimated = true
+    let presentationStyle = UIModalPresentationStyle.none
+    let initiallyInteractive = true
+    let isInterruptible = false
+    let transitionDuration: TimeInterval = 0
+    let percentComplete: CGFloat = 0
+    let completionVelocity: CGFloat = 1
+    let completionCurve = UIView.AnimationCurve.linear
+    let containerView = UIView()
+    let targetTransform = CGAffineTransform.identity
+
+    func viewController(forKey key: UITransitionContextViewControllerKey) -> UIViewController? { nil }
+    func view(forKey key: UITransitionContextViewKey) -> UIView? { nil }
+}
+
+///
+/// A gesture recognizer that sends its actions when the test says so.
+///
+/// It treats targets as UIKit does: it references them weakly, compares them by identity, and
+/// removes every action of a target when none is given.
+///
+private final class SimulatedGestureRecognizer: UIGestureRecognizer {
+    private struct TargetAction {
+        weak var target: NSObject?
+        let action: Selector
+    }
+
+    private var targetActions: [TargetAction] = []
+    private var simulatedState = UIGestureRecognizer.State.possible
+    private(set) var simulatedProgress: CGFloat = 0
+
+    var targetCount: Int { targetActions.count { $0.target != nil } }
+
+    override var state: UIGestureRecognizer.State {
+        get { simulatedState }
+        set { simulatedState = newValue }
+    }
+
+    init() {
+        super.init(target: nil, action: nil)
+    }
+
+    override func addTarget(_ target: Any, action: Selector) {
+        super.addTarget(target, action: action)
+        targetActions.append(TargetAction(target: target as? NSObject, action: action))
+    }
+
+    override func removeTarget(_ target: Any?, action: Selector?) {
+        super.removeTarget(target, action: action)
+        targetActions.removeAll { targetAction in
+            (target == nil || targetAction.target === target as AnyObject) && (action == nil || targetAction.action == action)
+        }
+    }
+
+    func send(_ state: UIGestureRecognizer.State, progress: CGFloat = 0) {
+        simulatedState = state
+        simulatedProgress = progress
+        for targetAction in targetActions {
+            _ = targetAction.target?.perform(targetAction.action, with: self)
+        }
+    }
+}
+
+private final class RecordingInteractionController: UIPercentDrivenInteractiveTransition {
+    var onEvent: (String) -> Void = { _ in }
+
+    override func update(_ percentComplete: CGFloat) { onEvent("update \(percentComplete)") }
+    override func cancel() { onEvent("cancel") }
+    override func finish() { onEvent("finish") }
+}
+
+/// An animator that finishes when the test says so.
+private final class RecordingAnimator: NSObject, UIViewImplicitlyAnimating {
+    private(set) var startCount = 0
+    private var completions: [(UIViewAnimatingPosition) -> Void] = []
+
+    let state = UIViewAnimatingState.inactive
+    let isRunning = false
+    var isReversed = false
+    var fractionComplete: CGFloat = 0
+
+    func startAnimation() { startCount += 1 }
+    func startAnimation(afterDelay delay: TimeInterval) {}
+    func pauseAnimation() {}
+    func stopAnimation(_ withoutFinishing: Bool) {}
+
+    func finishAnimation(at finalPosition: UIViewAnimatingPosition) {
+        let pendingCompletions = completions
+        completions = []
+        pendingCompletions.forEach { $0(finalPosition) }
+    }
+
+    func addCompletion(_ completion: @escaping (UIViewAnimatingPosition) -> Void) {
+        completions.append(completion)
+    }
+}
+
+/// A transition context that only has an identity.
+private final class SimulatedTransitionContext: NSObject, UIViewControllerContextTransitioning {
+    let containerView = UIView()
+    let isAnimated = true
+    let isInteractive = false
+    let transitionWasCancelled = false
+    let presentationStyle = UIModalPresentationStyle.none
+    let targetTransform = CGAffineTransform.identity
+
+    func updateInteractiveTransition(_ percentComplete: CGFloat) {}
+    func finishInteractiveTransition() {}
+    func cancelInteractiveTransition() {}
+    func pauseInteractiveTransition() {}
+    func completeTransition(_ didComplete: Bool) {}
+    func viewController(forKey key: UITransitionContextViewControllerKey) -> UIViewController? { nil }
+    func view(forKey key: UITransitionContextViewKey) -> UIView? { nil }
+    func initialFrame(for viewController: UIViewController) -> CGRect { .zero }
+    func finalFrame(for viewController: UIViewController) -> CGRect { .zero }
+}
+
+#endif

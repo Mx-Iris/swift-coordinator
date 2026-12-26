@@ -23,6 +23,9 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
     /// The view controller the coordinator performs its transitions on.
     public let rootViewController: Transition.ViewController
 
+    /// See `registerInteractiveTransition(for:triggeredBy:handler:completion:)`.
+    var interactiveTransitionTargets: [InteractiveTransitionTarget] = []
+
     ///
     /// Creates a coordinator and triggers `initialRoute`, without animation, before the
     /// initializer returns.
