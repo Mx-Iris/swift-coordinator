@@ -121,17 +121,19 @@ open class NavigationAnimationDelegate: NSObject {
     }
 
     ///
-    /// Call right before an animated change of the stack, with the view controller that will be
-    /// on top if the change shows one, and call the returned closure once the change has ended.
+    /// Call right before a change of the stack, with the view controller that will be on top if
+    /// the change shows one, and call the returned closure once the change has ended.
     ///
     /// UIKit can ask for the animation much later than in the call that changes the stack: in the
     /// next layout pass, or after a transition in progress has ended. The method stays claimed
     /// until then.
     ///
-    func prepareForAnimatedChange(showing shownViewController: UIViewController?) -> @MainActor () -> Void {
+    func prepareForChange(showing shownViewController: UIViewController?, isAnimated: Bool) -> @MainActor () -> Void {
         guard let navigationController else { return {} }
-        let topViewController = navigationController.topViewController
-        guard shownViewController?.customPresentationAnimation(in: navigationController) != nil || topViewController?.customDismissalAnimation != nil else {
+        guard isAnimated,
+              shownViewController?.customPresentationAnimation(in: navigationController) != nil
+                || navigationController.topViewController?.customDismissalAnimation != nil
+        else {
             return { self.updateAnimationMethodClaimAfterChange() }
         }
         changesNeedingAnimationMethodCount += 1
@@ -350,10 +352,10 @@ extension UIViewController {
 }
 
 extension UINavigationController {
-    /// See `NavigationAnimationDelegate.prepareForAnimatedChange(showing:)`.
-    func prepareForAnimatedChange(showing viewController: UIViewController?) -> @MainActor () -> Void {
+    /// See `NavigationAnimationDelegate.prepareForChange(showing:isAnimated:)`.
+    func prepareForChange(showing viewController: UIViewController?, isAnimated: Bool) -> @MainActor () -> Void {
         guard let animationDelegate = delegate as? NavigationAnimationDelegate else { return {} }
-        return animationDelegate.prepareForAnimatedChange(showing: viewController)
+        return animationDelegate.prepareForChange(showing: viewController, isAnimated: isAnimated)
     }
 }
 

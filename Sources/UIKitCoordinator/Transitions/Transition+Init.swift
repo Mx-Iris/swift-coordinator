@@ -136,7 +136,7 @@ extension Transition {
             // Outside a window UIKit would put off an animated change, and those after it.
             let isAnimated = context.options.animated && hostViewController.viewIfLoaded?.window != nil
             let navigationController = containerViewController as? UINavigationController
-            let endChange = isAnimated ? navigationController?.prepareForAnimatedChange(showing: shownViewController) : nil
+            let endChange = navigationController?.prepareForChange(showing: shownViewController, isAnimated: isAnimated)
             ContainerChange.perform(
                 in: containerViewController,
                 showing: shownViewController,

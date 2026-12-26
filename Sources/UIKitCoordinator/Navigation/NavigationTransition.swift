@@ -186,7 +186,7 @@ extension UINavigationController {
         completion: @escaping PresentationHandler,
         change: (_ isAnimated: Bool) -> Void
     ) {
-        let endChange = animated ? prepareForAnimatedChange(showing: presentables.last?.viewController) : {}
+        let endChange = prepareForChange(showing: presentables.last?.viewController, isAnimated: animated)
         ContainerChange.perform(
             in: self,
             isAnimated: animated,
