@@ -67,7 +67,10 @@ RV 的 iOS 端打开第二个窗口（iPad 多窗口、从文件打开）时已�
   - **没有窗口时 `present` 会被 UIKit 拒绝，completion 永远不调用**（等 2 秒仍未触发，`presentedViewController` 为 `nil`）。XCoordinator 直接把 completion 交给 UIKit，遇到这种情况整串转场就停在那里。
   - 测试进程崩溃后 `xcodebuild` 可能一直挂着不退出，跑这类测试要自带时限。
 - **协调器类的泛型参数 `Transition` 会遮住同名结构体**：在协调器的类体内写 `Transition<X>` 编不过（`cannot specialize non-generic type`），要用 typealias。AppKit 端现状相同，迁移文档里写明。
-- **推测，未验证**：带一个最小宿主 App 的 Catalyst 测试能跑窗口相关的转场。步骤 5 先验证它；不成立就改用 iOS 模拟器跑这一组，那要另外征得用户同意。
+- **带最小宿主 App 的 Catalyst 测试能跑窗口相关的转场**（步骤 5 实测，`TestHost` 的 11 条冒烟测试通过）。UIKit 在有窗口时的实际行为：
+  - 已在呈现时再 `present`，completion 不来，第二个控制器的 `presentingViewController` 一直是 `nil`；`dismiss` 之后紧接着 `present` 则只是推迟，结束后 completion 照常到来。调用刚返回时，两者看起来一样。
+  - 不带动画的 `present` 还没结束就 `dismiss`，`present` 的 completion 不来。
+  - 不在窗口里做带动画的导航改动，UIKit 会把它和后面的改动一起推迟到下一次布局，所以这时一律不带动画。
 
 ## 提议方案
 
@@ -616,4 +619,5 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 | 2026-12-26 | UIKit 测试分两层 | 小实验查明无宿主时不能创建窗口：不需要窗口的跑包测试，需要窗口的放进最小宿主 App |
 | 2026-12-26 | `present` 被拒绝时由库收尾 | 小实验查明 UIKit 此时不调用 completion，会让整串转场停住 |
 | 2026-12-26 | `present` 区分推迟与拒绝 | 反汇编 UIKitCore 27.2：宿主正在转场时呈现会推迟，此刻 `presentingViewController` 也是 `nil`，立即收尾会报错成拒绝 |
+| 2026-12-26 | 窗口测试用 Catalyst 加宿主 App | 实测成立，不需要为库的测试启动 iOS 模拟器 |
 | 2026-12-26 | Accepted | 用户批准，开始实现；可选工序改为再加两道：每步交给 subagent、几步同时做（步骤 6、7、9） |
