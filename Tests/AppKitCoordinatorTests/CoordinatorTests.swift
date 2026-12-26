@@ -1098,9 +1098,26 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertNil(presentedByOutgoingRoot.presentingViewController)
     }
 
-    /// The new root comes out of the presentation: dismissing it once it is the root would
-    /// close it again.
-    func testSetRootOfWhatTheOutgoingRootPresentsAsASheetKeepsItOnScreen() throws {
+    // Making something the root that the outgoing root presents also ends its presentation,
+    // which must not take it off the screen again.
+
+    func testSetRootOfASheetOfTheOutgoingRootKeepsItOnScreen() throws {
+        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { _ in .sheet }
+    }
+
+    func testSetRootOfAModalWindowOfTheOutgoingRootKeepsItOnScreen() throws {
+        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { _ in .modalWindow }
+    }
+
+    func testSetRootOfAPopoverOfTheOutgoingRootKeepsItOnScreen() throws {
+        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { .popover(relativeTo: $0.bounds, of: $0, preferredEdge: .maxY) }
+    }
+
+    private func assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen(
+        mode: (_ outgoingRootView: NSView) -> ViewPresentationMode,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
         let outgoingRoot = TestViewController()
         let window = NSWindow(contentViewController: outgoingRoot)
         window.isReleasedWhenClosed = false
@@ -1112,20 +1129,21 @@ final class CoordinatorTests: XCTestCase {
         }
         let incomingRoot = PresentationRecordingViewController()
         incomingRoot.preferredContentSize = NSSize(width: 200, height: 100)
-        outgoingRoot.presentAsSheet(incomingRoot)
-        XCTAssertNotNil(incomingRoot.presentingViewController)
+        BasicViewTransition.present(incomingRoot, mode: mode(outgoingRoot.view)).perform(on: nil, in: outgoingRoot, with: .default, completion: nil)
+        XCTAssertNotNil(incomingRoot.presentingViewController, file: file, line: line)
 
         incomingRoot.setRoot(for: window)
-        // Closing a sheet is animated.
+        // Ending a presentation is animated.
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
-        XCTAssertTrue(window.contentViewController === incomingRoot)
-        XCTAssertTrue(incomingRoot.view.window === window)
-        XCTAssertTrue(window.isVisible)
-        XCTAssertNil(window.attachedSheet)
-        XCTAssertNil(incomingRoot.presentingViewController)
-        XCTAssertEqual(outgoingRoot.presentedViewControllers?.count ?? 0, 0)
-        XCTAssertEqual(incomingRoot.presentationCallbackCount, 1)
+        XCTAssertTrue(window.contentViewController === incomingRoot, file: file, line: line)
+        XCTAssertTrue(incomingRoot.view.window === window, file: file, line: line)
+        XCTAssertTrue(window.isVisible, file: file, line: line)
+        XCTAssertNil(window.attachedSheet, file: file, line: line)
+        XCTAssertNil(incomingRoot.presentingViewController, file: file, line: line)
+        XCTAssertEqual(outgoingRoot.presentedViewControllers?.count ?? 0, 0, file: file, line: line)
+        // For the presentation, and as the root.
+        XCTAssertEqual(incomingRoot.presentationCallbackCount, 2, file: file, line: line)
     }
 
     /// `NSViewController.transition(from:to:)` raises if either controller is not
