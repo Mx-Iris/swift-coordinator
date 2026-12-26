@@ -373,7 +373,7 @@ extension Transition where ViewController: UIPageViewController {
 
 `present` 调用后检查被呈现者的 `presentingViewController`：不为 `nil` 就等 UIKit 的 completion；为 `nil` 时，宿主有 `transitionCoordinator` 就等它结束再查一次，仍为 `nil` 才算被拒绝，由库收尾。被呈现者已在别处呈现时 UIKit 会抛异常，库在调用前拦下。`show` / `showDetail` 没有容器接手时改走同一条呈现路径。
 
-`performTransition` 与 `trigger` 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。`.route(_:on:)` 指向自己或祖先时不把它加为子节点，否则树会成环。
+`performTransition` 与 `trigger` 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。AppKit 端的 `trigger` 同样改为强引用。`.route(_:on:)` 指向自己或祖先时不把它加为子节点，否则树会成环；这条规则放在共用的 `CoordinatorNode` 里，两端都有效。
 
 导航栈的四种操作共用一个内部方法：执行改动，若 `transitionCoordinator` 存在且这次带动画，就在它的 completion 里收尾（交互取消也算结束），否则立即收尾。`set(_:for:)` 与 `show(_:)` 没有系统回调，改完即收尾。
 
@@ -600,7 +600,6 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 - **其余下游的迁移**：CodeOrganizer 用量最大（45 个文件），其次 StarLight、NeteaseCloudMusicUploader；FormMaster 要先提到 iOS 15。各自另开提案。
 - **AppKitPlus 导航控制器的转场**：RV 的 `Transition+Navigation.swift` 与 UIKit 端的导航转场同形，以后可以用一个 trait 收进 `AppKitCoordinator`；先在 RV 里稳定。
 - **随库提供测试替身**：RV 自己写了两个记录路由的 `MockRouter` 和一个「未实现」路由器，以后可以做成一个测试支持产品。
-- **AppKit 端两处同类隐患**：`.route(_:on:)` 指向自己或祖先时会把对方加成自己的子节点；`trigger` 弱引用协调器，它先被释放时会丢掉调用方的 completion。UIKit 端已处理，AppKit 端随整体自审一并定。
 - **用户下滑关闭 sheet 后的剪枝**：与 XCoordinator 现状相同，要等下一次转场才剪；需要接管 presentation controller 的 delegate，另行评估。
 
 ## 决策日志

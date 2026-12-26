@@ -96,12 +96,26 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// Adds `coordinator` as a child and makes this coordinator its parent.
     ///
     /// Adding a coordinator that is already a child does nothing; children are
-    /// compared by identity.
+    /// compared by identity. Neither this coordinator nor one above it can become a
+    /// child: that logs a warning and changes nothing.
     ///
     public func addChild(_ coordinator: CoordinatorNode) {
         guard !children.contains(where: { $0 === coordinator }) else { return }
+        guard !isSelfOrAncestor(coordinator) else {
+            logger.warning("Couldn't add coordinator: \(String(describing: coordinator)). It is this coordinator or one above it.")
+            return
+        }
         children.append(coordinator)
         coordinator.parent = self
+    }
+
+    private func isSelfOrAncestor(_ coordinator: CoordinatorNode) -> Bool {
+        var currentCoordinator: CoordinatorNode? = self
+        while let candidate = currentCoordinator {
+            if candidate === coordinator { return true }
+            currentCoordinator = candidate.parent
+        }
+        return false
     }
 
     // MARK: Holding children during a transition
@@ -119,8 +133,11 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// Holds are counted: a child held by two transitions is pruned only after both
     /// have released it.
     ///
+    /// Skips this coordinator and those above it. A transition can hand over to one of
+    /// them with `.route(_:on:)`, and it must not become a child of its own descendant.
+    ///
     package func holdChildren(of presentables: [any Presentable]) -> [CoordinatorNode] {
-        let heldChildren = presentables.compactMap { $0 as? CoordinatorNode }
+        let heldChildren = presentables.compactMap { $0 as? CoordinatorNode }.filter { !isSelfOrAncestor($0) }
         for child in heldChildren {
             addChild(child)
             childHoldCounts[ObjectIdentifier(child), default: 0] += 1

@@ -91,10 +91,7 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
     /// `completion`.
     ///
     open func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
-        // A transition can hand over to a coordinator above this one, with
-        // `.route(_:on:)`. That one must not become a child of its own descendant.
-        let shownPresentables = transition.presentables.filter { !isSelfOrAncestor($0) }
-        let heldChildren = holdChildren(of: shownPresentables)
+        let heldChildren = holdChildren(of: transition.presentables)
         // Strong on purpose: after a coordinator dismisses itself, pruning makes its parent
         // drop it, and the parent is often the only one retaining it. The rest of the
         // completion still has to run.
@@ -126,16 +123,6 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
     ///     find it.
     ///
     open func presented(from presentable: (any Presentable)?) {}
-
-    private func isSelfOrAncestor(_ presentable: any Presentable) -> Bool {
-        guard let coordinator = presentable as? CoordinatorNode else { return false }
-        var currentCoordinator: CoordinatorNode? = self
-        while let candidate = currentCoordinator {
-            if candidate === coordinator { return true }
-            currentCoordinator = candidate.parent
-        }
-        return false
-    }
 }
 
 extension CoordinatorNode {

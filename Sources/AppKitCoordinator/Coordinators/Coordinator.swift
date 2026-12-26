@@ -31,10 +31,11 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
     ///
     open func trigger(_ route: Route, with options: TransitionOptions, completion: PresentationHandler?) {
         let transition = prepareTransition(for: route)
-        performTransition(transition, with: options) { [weak self] in
-            guard let self else { return }
+        // Strong on purpose: the parent is often the only one retaining a coordinator, and may
+        // drop it before the transition has ended. The caller still has to be told.
+        performTransition(transition, with: options) {
             completion?()
-            finishTransition(for: route)
+            self.finishTransition(for: route)
         }
     }
 

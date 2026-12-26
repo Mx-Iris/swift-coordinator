@@ -263,7 +263,7 @@ A custom transition that shows something passes it as `presentables:` and calls 
 
 ### What the library guarantees
 
-- **A completion is called exactly once.** A transition closure that drops its completion or calls it twice is reported: with an assertion in debug builds, with a fault in the log otherwise. On AppKit, keep a coordinator alive until its transitions have finished: `trigger` drops the caller's completion when the coordinator is released first.
+- **A completion is called exactly once.** A transition closure that drops its completion or calls it twice is reported: with an assertion in debug builds, with a fault in the log otherwise.
 - **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when a navigation controller has shown another view controller.
 - **You decide what stays.** A child is removed only when its `isRemovableFromParent` is `true`. Override it to keep a coordinator whose content is off screen on purpose, such as a window hidden for reuse. The override must not load a view or a window.
 - **The initial route runs in the initializer**, before it returns. A subclass must set up everything `prepareTransition(for:)` uses before it calls `super.init`.

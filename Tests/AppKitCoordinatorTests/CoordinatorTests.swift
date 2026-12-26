@@ -271,7 +271,7 @@ final class CoordinatorTests: XCTestCase {
     func testCompletionArrivesWhenTheCoordinatorIsReleasedDuringItsTransition() {
         let driver = ManualTransitionDriver()
         var coordinator: TestViewCoordinator? = TestViewCoordinator { _ in driver.makeTransition() }
-        weak var releasedCoordinator = coordinator
+        weak let releasedCoordinator = coordinator
         var completionCount = 0
         coordinator?.trigger(.next) { completionCount += 1 }
 
