@@ -11,11 +11,6 @@ extension Transition where ViewController: NSTabViewController {
         }
     }
 
-    @available(*, deprecated, renamed: "selectItem(at:)")
-    public static func select(index: Int) -> Self {
-        selectItem(at: index)
-    }
-
     public static func set(_ presentables: [any ViewPresentable]) -> Self {
         Self(presentables: presentables) { context, completion in
             guard let tabViewController = context.viewController else {
@@ -54,11 +49,6 @@ extension Transition where ViewController: NSTabViewController {
             presentable.notifyPresented(from: tabViewController)
             completion()
         }
-    }
-
-    @available(*, deprecated, renamed: "removeItem(at:)")
-    public static func remove(at tabIndex: Int) -> Self {
-        removeItem(at: tabIndex)
     }
 
     /// Removes the tab view item at `tabIndex`; does nothing if there is none.

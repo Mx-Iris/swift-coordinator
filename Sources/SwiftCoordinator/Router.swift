@@ -19,35 +19,9 @@ public protocol Router<Route>: AnyObject, Sendable {
     ///   - completion: Called once the transition has finished, animations included.
     ///
     func trigger(_ route: Route, with options: TransitionOptions, completion: PresentationHandler?)
-
-    @available(*, deprecated, renamed: "trigger(_:with:completion:)")
-    func contextTrigger(_ route: Route, with options: TransitionOptions, completion: ContextPresentationHandler?)
 }
 
 extension Router {
-    ///
-    /// Keeps a conformer written before `trigger(_:with:completion:)` became the
-    /// requirement working, by forwarding to its `contextTrigger(_:with:completion:)`.
-    ///
-    /// - Important: A conformer must implement `trigger(_:with:completion:)` or
-    ///   `contextTrigger(_:with:completion:)`. The two defaults forward to each other,
-    ///   so a conformer implementing neither recurses until the stack overflows.
-    ///
-    @available(*, deprecated, message: "Implement trigger(_:with:completion:) instead of contextTrigger(_:with:completion:).")
-    public func trigger(_ route: Route, with options: TransitionOptions, completion: PresentationHandler?) {
-        contextTrigger(route, with: options) { _ in completion?() }
-    }
-
-    /// Satisfies the legacy requirement for conformers that implement only
-    /// `trigger(_:with:completion:)`. The context it reports has no presentables.
-    public func contextTrigger(_ route: Route, with options: TransitionOptions, completion: ContextPresentationHandler?) {
-        trigger(route, with: options) {
-            completion?(EmptyTransitionContext())
-        }
-    }
-
-    // MARK: Convenience methods
-
     ///
     /// Triggers the specified route without a completion handler.
     ///

@@ -104,14 +104,33 @@ extension Transition {
         }
     }
 
-    @available(*, deprecated, renamed: "route(_:on:)")
-    public static func route<RoutedCoordinator: Coordinating>(on coordinator: RoutedCoordinator, to route: RoutedCoordinator.Route) -> Self {
-        self.route(route, on: coordinator)
-    }
-
     public static func trigger<Route: Routable>(_ route: Route, on router: any Router<Route>) -> Self {
         Transition(presentables: []) { context, completion in
             router.trigger(route, with: context.options, completion: completion)
+        }
+    }
+
+    ///
+    /// Runs `action`, for example between two steps of a `.multiple` chain:
+    ///
+    /// ```swift
+    /// .multiple(
+    ///     .dismiss(),
+    ///     .perform { selectionModel.clear() },
+    ///     .show(detailCoordinator)
+    /// )
+    /// ```
+    ///
+    /// `action` runs when its turn comes, after the previous step has completed, and the
+    /// next step starts as soon as it returns. To wait for asynchronous work, use
+    /// `init(presentables:perform:)` and call its completion when the work is done.
+    ///
+    /// - Parameter action: The code to run.
+    ///
+    public static func perform(_ action: @escaping @MainActor () -> Void) -> Self {
+        Self(presentables: []) { _, completion in
+            action()
+            completion()
         }
     }
 

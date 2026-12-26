@@ -16,7 +16,7 @@ import ObjCRuntimeToolbox
 /// derives from the instance's own class, so an override the app wrote on its window
 /// controller still runs through `callSuper`.
 ///
-@DynamicSubclassHook(of: NSWindowController.self, prefix: "CocoaCoordinator", suffix: "SceneRestoration")
+@DynamicSubclassHook(of: NSWindowController.self, prefix: "AppKitCoordinator", suffix: "SceneRestoration")
 struct SceneRestorationEncodingHook {
     @DynamicSubclassOverride("encodeRestorableStateWithCoder:")
     func encodeRestorableState(_ coder: NSCoder) {

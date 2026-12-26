@@ -59,28 +59,6 @@ public struct ViewPresentationMode {
     public static func animator(_ animator: any NSViewControllerPresentationAnimator) -> Self {
         Self(kind: .animator(animator))
     }
-
-    // MARK: Deprecated spellings
-
-    @available(*, deprecated, renamed: "sheet")
-    public static var asSheet: Self {
-        .sheet
-    }
-
-    @available(*, deprecated, renamed: "modalWindow")
-    public static var asModalWindow: Self {
-        .modalWindow
-    }
-
-    @available(*, deprecated, renamed: "popover(relativeTo:of:preferredEdge:behavior:)")
-    public static func asPopover(relativeToRect positioningRect: NSRect, ofView positioningView: NSView, preferredEdge: NSRectEdge, behavior: NSPopover.Behavior) -> Self {
-        .popover(relativeTo: positioningRect, of: positioningView, preferredEdge: preferredEdge, behavior: behavior)
-    }
-
-    @available(*, deprecated, renamed: "animator(_:)")
-    public static func animator(animator: any NSViewControllerPresentationAnimator) -> Self {
-        .animator(animator)
-    }
 }
 
 #endif

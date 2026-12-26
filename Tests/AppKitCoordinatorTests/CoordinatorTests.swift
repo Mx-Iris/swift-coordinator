@@ -95,19 +95,6 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
     }
 
-    /// Calls the deprecated API on purpose; the deprecation keeps the call from warning.
-    @available(*, deprecated)
-    func testDeprecatedRegisterParentStillSetsTheParent() {
-        let parentCoordinator = TestViewCoordinator()
-        let childCoordinator = TestViewCoordinator()
-
-        childCoordinator.registerParent(parentCoordinator)
-        XCTAssertTrue(childCoordinator.parent === parentCoordinator)
-
-        childCoordinator.unregisterParent()
-        XCTAssertNil(childCoordinator.parent)
-    }
-
     func testViewCoordinatorIsRemovableOnceItsRootViewControllerLeavesTheHierarchy() {
         let parentRootViewController = TestViewController()
         let childCoordinator = TestViewCoordinator()
@@ -150,7 +137,132 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertFalse(childCoordinator.rootViewController.isViewLoaded)
     }
 
-    // MARK: Completion discipline
+    // MARK: Children of a transition in progress
+
+    /// While a transition is in progress, the coordinators it has yet to show are off
+    /// screen, so another route's pruning must leave them alone.
+    func testAnotherRouteFinishingKeepsTheChildATransitionInProgressIsAboutToShow() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let driver = ManualTransitionDriver()
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+
+        parentCoordinator.trigger(.next)
+
+        XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
+        XCTAssertTrue(childCoordinator.parent === parentCoordinator)
+
+        // The transition ended without showing the child, so nothing keeps it now.
+        driver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+        XCTAssertNil(childCoordinator.parent)
+    }
+
+    func testSceneCoordinatorKeepsTheChildATransitionInProgressIsAboutToShow() {
+        let parentCoordinator = TestSceneCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let driver = ManualTransitionDriver()
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+
+        parentCoordinator.trigger(.next)
+        XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
+
+        driver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+    }
+
+    func testAppCoordinatorKeepsTheChildATransitionInProgressIsAboutToShow() {
+        let originalNextResponder = NSApplication.shared.nextResponder
+        defer { NSApplication.shared.nextResponder = originalNextResponder }
+        let parentCoordinator = TestAppCoordinator(initialRoute: nil)
+        let childCoordinator = TestSceneCoordinator()
+        let driver = ManualTransitionDriver()
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+
+        parentCoordinator.trigger(.next)
+        XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
+
+        driver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+    }
+
+    func testChildInTwoTransitionsIsPrunedOnlyAfterBothComplete() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let firstDriver = ManualTransitionDriver()
+        let secondDriver = ManualTransitionDriver()
+        parentCoordinator.performTransition(firstDriver.makeTransition(presenting: [childCoordinator]))
+        parentCoordinator.performTransition(secondDriver.makeTransition(presenting: [childCoordinator]))
+        XCTAssertEqual(parentCoordinator.children.count, 1)
+
+        firstDriver.finish()
+        XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
+
+        secondDriver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+    }
+
+    func testRemovingAChildDuringATransitionTakesEffectImmediately() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let driver = ManualTransitionDriver()
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+
+        parentCoordinator.removeChild(childCoordinator)
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+        XCTAssertNil(childCoordinator.parent)
+
+        // The transition still releases the child it held; that must do nothing.
+        driver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+    }
+
+    /// Removing a child ends its holds, so adding it back starts over: it is pruned like
+    /// any other child although the transition that once held it is still in progress.
+    func testChildAddedBackAfterRemovalIsNoLongerHeld() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let driver = ManualTransitionDriver()
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+        parentCoordinator.removeAllChildren()
+        parentCoordinator.addChild(childCoordinator)
+
+        parentCoordinator.performTransition(.none())
+
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+        driver.finish()
+    }
+
+    func testChildrenAreReleasedAndPrunedBeforeTheCallersCompletion() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let driver = ManualTransitionDriver()
+        var childCountAtCompletion: Int?
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator])) {
+            childCountAtCompletion = parentCoordinator.children.count
+        }
+
+        driver.finish()
+
+        XCTAssertEqual(childCountAtCompletion, 0)
+    }
+
+    /// A scene detaches itself when its root window closes, but not while a transition
+    /// is about to show it again; that transition's completion prunes it instead.
+    func testClosingTheRootWindowKeepsASceneATransitionInProgressIsAboutToShow() {
+        let parentCoordinator = TestViewCoordinator()
+        let sceneCoordinator = TestSceneCoordinator()
+        let driver = ManualTransitionDriver()
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [sceneCoordinator]))
+
+        sceneCoordinator.rootWindowWillClose()
+        // The check is deferred by one main-actor turn.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(parentCoordinator.children.first === sceneCoordinator)
+
+        driver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+    }
 
     // MARK: Transition context
 
@@ -192,31 +304,6 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(targetedViewController === installedViewController)
     }
 
-    /// Calls the deprecated initializer on purpose; the deprecation keeps the call from
-    /// warning. Its closure keeps receiving the view controller exactly as passed.
-    @available(*, deprecated)
-    func testDeprecatedPerformClosureReceivesTheViewControllerWithoutFallback() {
-        let window = NSWindow(contentViewController: TestViewController())
-        window.isReleasedWhenClosed = false
-        let windowController = NSWindowController(window: window)
-
-        var receivedViewController: NSViewController?
-        var receivedOptions: TransitionOptions?
-        let legacyTransition = BasicSceneTransition(presentables: []) { _, viewController, options, completion in
-            receivedViewController = viewController
-            receivedOptions = options
-            completion?()
-        }
-        var completed = false
-        legacyTransition.perform(on: windowController, in: nil, with: TransitionOptions(animated: false)) {
-            completed = true
-        }
-
-        XCTAssertNil(receivedViewController)
-        XCTAssertEqual(receivedOptions?.animated, false)
-        XCTAssertTrue(completed)
-    }
-
     func testMultipleChainExecutesInOrderAndCompletesOnce() {
         var executionOrder: [Int] = []
         func step(_ stepIndex: Int) -> BasicViewTransition {
@@ -234,6 +321,29 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertEqual(executionOrder, [1, 2, 3])
         XCTAssertEqual(completionCallCount, 1)
     }
+
+    func testPerformRunsItsActionBetweenTheStepsOfAMultipleChain() {
+        var events: [String] = []
+        let driver = ManualTransitionDriver()
+        let lastStep = BasicViewTransition(presentables: []) { _, completion in
+            events.append("last step")
+            completion()
+        }
+
+        BasicViewTransition.multiple(
+            driver.makeTransition(),
+            .perform { events.append("action") },
+            lastStep
+        ).perform(on: nil, in: nil, with: .default) {
+            events.append("completion")
+        }
+        XCTAssertEqual(events, [], "The action must wait for the step before it.")
+
+        driver.finish()
+        XCTAssertEqual(events, ["action", "last step", "completion"])
+    }
+
+    // MARK: Completion discipline
 
     func testPresentWithNilContextStillCallsCompletion() {
         var completed = false
@@ -352,33 +462,6 @@ final class CoordinatorTests: XCTestCase {
 
         XCTAssertTrue(transitionRan)
         XCTAssertTrue(completed)
-    }
-
-    func testRouterImplementingOnlyContextTriggerStillTriggers() {
-        let legacyRouter = LegacyContextTriggerRouter()
-        let router: any Router<TestRoute> = legacyRouter
-
-        var completed = false
-        router.trigger(.next) { completed = true }
-
-        XCTAssertEqual(legacyRouter.triggeredRoutes, [.next])
-        XCTAssertTrue(completed)
-    }
-
-    /// Calls the deprecated requirement on purpose; the deprecation keeps the call from
-    /// warning.
-    @available(*, deprecated)
-    func testRouterImplementingOnlyTriggerAnswersContextTriggerWithAnEmptyContext() {
-        let triggerOnlyRouter = TriggerOnlyRouter()
-        let router: any Router<TestRoute> = triggerOnlyRouter
-
-        var reportedPresentables: [any Presentable]?
-        router.contextTrigger(.next, with: .default) { context in
-            reportedPresentables = context.presentables
-        }
-
-        XCTAssertEqual(triggerOnlyRouter.triggeredRoutes, [.next])
-        XCTAssertEqual(reportedPresentables?.count, 0)
     }
 
     func testTriggerAndWaitReturnsAfterTheTransitionCompletes() async {
@@ -622,8 +705,7 @@ final class CoordinatorTests: XCTestCase {
     // MARK: Embedding containers
 
     /// A plain view as the container: its owning view controller, found through the
-    /// responder chain, becomes the parent. An `NSView` subclass must pick the `NSView`
-    /// overload without ambiguity against the deprecated `Container` one.
+    /// responder chain, becomes the parent.
     func testEmbedInViewUsesTheViewsOwningViewControllerAsParent() {
         let owningViewController = TestViewController()
         let containerView = NSStackView()
@@ -664,19 +746,6 @@ final class CoordinatorTests: XCTestCase {
 
         XCTAssertTrue(embeddedViewController.parent === contextViewController)
         XCTAssertTrue(embeddedViewController.view.superview === orphanView)
-    }
-
-    /// Uses the deprecated overload on purpose; the deprecation keeps it from warning.
-    @available(*, deprecated)
-    func testDeprecatedContainerOverloadStillEmbeds() {
-        let containerViewController = TestViewController()
-        let container: any Container = containerViewController
-        let embeddedViewController = TestViewController()
-
-        BasicViewTransition.embed(embeddedViewController, in: container).perform(on: nil, in: nil, with: .default, completion: nil)
-
-        XCTAssertTrue(embeddedViewController.parent === containerViewController)
-        XCTAssertTrue(embeddedViewController.view.superview === containerViewController.view)
     }
 
     // MARK: Transition options
@@ -825,24 +894,6 @@ final class CoordinatorTests: XCTestCase {
         BasicViewTransition.presentOnRoot(newlyPresented, mode: .animator(animator)).perform(on: nil, in: rootViewController, with: .default, completion: nil)
 
         XCTAssertTrue(newlyPresented.presentingViewController === rootViewController)
-    }
-
-    /// Uses the deprecated spellings on purpose; the deprecation keeps them from warning.
-    @available(*, deprecated)
-    func testDeprecatedPresentationSpellingsStillPresent() {
-        let rootViewController = TestViewController()
-        let presentedThroughTransition = TestViewController()
-        let presentedDirectly = TestViewController()
-        let animator = TestPresentationAnimator()
-
-        let legacyMode: NSViewController.PresentationMode = .animator(animator: animator)
-        BasicViewTransition.present(presentedThroughTransition, mode: legacyMode).perform(on: nil, in: rootViewController, with: .default, completion: nil)
-        var completed = false
-        rootViewController.present(onRoot: true, presentedDirectly, mode: .animator(animator: animator)) { completed = true }
-
-        XCTAssertTrue(presentedThroughTransition.presentingViewController === rootViewController)
-        XCTAssertTrue(presentedDirectly.presentingViewController === rootViewController)
-        XCTAssertTrue(completed)
     }
 
     // MARK: AppKit semantics corrections
@@ -1165,29 +1216,6 @@ final class CoordinatorTests: XCTestCase {
         ViewTransition<NSTabViewController>.removeItem(at: 1).perform(on: nil, in: tabViewController, with: .default, completion: nil)
 
         XCTAssertEqual(tabViewController.tabViewItems.map(\.viewController), [keptViewController])
-    }
-
-    /// Uses the deprecated names on purpose; the deprecation keeps them from warning.
-    @available(*, deprecated)
-    func testDeprecatedItemNamesStillWork() {
-        let tabViewController = NSTabViewController()
-        tabViewController.addTabViewItem(NSTabViewItem(viewController: TestViewController()))
-        tabViewController.addTabViewItem(NSTabViewItem(viewController: TestViewController()))
-        ViewTransition<NSTabViewController>.select(index: 1).perform(on: nil, in: tabViewController, with: .default, completion: nil)
-        XCTAssertEqual(tabViewController.selectedTabViewItemIndex, 1)
-        ViewTransition<NSTabViewController>.remove(at: 0).perform(on: nil, in: tabViewController, with: .default, completion: nil)
-        XCTAssertEqual(tabViewController.tabViewItems.count, 1)
-
-        let splitViewController = NSSplitViewController()
-        splitViewController.addSplitViewItem(NSSplitViewItem(viewController: TestViewController()))
-        ViewTransition<NSSplitViewController>.collapse(itemAt: 0).perform(on: nil, in: splitViewController, with: TransitionOptions(animated: false), completion: nil)
-        XCTAssertTrue(splitViewController.splitViewItems[0].isCollapsed)
-        ViewTransition<NSSplitViewController>.expand(itemAt: 0).perform(on: nil, in: splitViewController, with: TransitionOptions(animated: false), completion: nil)
-        XCTAssertFalse(splitViewController.splitViewItems[0].isCollapsed)
-
-        let routedCoordinator = HookRecordingViewCoordinator()
-        AppTransition.route(on: routedCoordinator, to: .next).perform(on: nil, in: nil, with: .default, completion: nil)
-        XCTAssertEqual(routedCoordinator.hookRoutes, [.next])
     }
 
     // MARK: Global (context-free) transitions

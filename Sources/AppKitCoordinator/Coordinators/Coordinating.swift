@@ -46,15 +46,6 @@ extension Coordinating {
         completeTransition(for: route)
         reportCompletedRoute(route)
     }
-
-    @available(*, deprecated, renamed: "identifier")
-    public var identifer: String { identifier }
-
-    @available(*, deprecated, renamed: "removeAllChildren()")
-    public func removeAllChild() { removeAllChildren() }
-
-    @available(*, deprecated, renamed: "removeAllChildren(of:)")
-    public func removeAllChild<CoordinatorType>(with type: CoordinatorType.Type) { removeAllChildren(of: type) }
 }
 
 #endif

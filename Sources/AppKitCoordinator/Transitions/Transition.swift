@@ -76,30 +76,4 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
     }
 }
 
-// MARK: - Deprecated
-
-extension Transition {
-    @available(*, deprecated, message: "Use init(presentables:perform:) with a closure that takes a Context and a completion.")
-    public typealias PerformClosure = @MainActor (
-        _ windowController: WindowController?,
-        _ viewController: ViewController?,
-        _ options: TransitionOptions,
-        _ completion: PresentationHandler?
-    ) -> Void
-
-    ///
-    /// Creates a transition from a closure that takes the window controller, the
-    /// view controller and the options as separate arguments.
-    ///
-    /// The closure receives the view controller the coordinator passed in, without
-    /// falling back to the window controller's content view controller.
-    ///
-    @available(*, deprecated, message: "Use init(presentables:perform:) with a closure that takes a Context and a completion.")
-    public init(presentables: [any Presentable], perform: @escaping PerformClosure) {
-        self.init(presentables: presentables) { context, completion in
-            perform(context.windowController, context.providedViewController, context.options, completion)
-        }
-    }
-}
-
 #endif

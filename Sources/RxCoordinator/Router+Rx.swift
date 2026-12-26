@@ -126,11 +126,6 @@ extension ReactiveCoordinator {
     public var completedRoutes: Observable<Route> {
         base.completedRouteRelay.asObservable()
     }
-
-    @available(*, deprecated, renamed: "completedRoutes")
-    public func didCompleteTransition() -> Observable<Route> {
-        completedRoutes
-    }
 }
 
 #endif

@@ -12,14 +12,15 @@ import AppKit
 /// application is expected, retained by the application delegate.
 ///
 /// Window lifecycle is handled by the coordinator tree: SceneCoordinators contained in
-/// a transition's presentables are added as children and pruned automatically once
-/// their windows leave the screen.
+/// a transition's presentables are added as children, held until the transition
+/// completes, and pruned automatically once their windows leave the screen.
 ///
 open class AppCoordinator<Route: Routable>: Coordinator<Route, AppTransition> {
     open override func performTransition(_ transition: AppTransition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        addChildren(of: transition)
+        let heldChildren = holdChildren(of: transition.presentables)
         transition.perform(on: nil, in: nil, with: options) { [weak self] in
+            self?.releaseChildren(heldChildren)
             self?.removeChildrenIfNeeded()
             completion?()
         }

@@ -72,11 +72,6 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
         observeRootWindowClose()
     }
 
-    @available(*, deprecated, renamed: "init(windowController:initialTransition:)")
-    public convenience init(windowController: Transition.WindowController, initialTranstion: Transition?) {
-        self.init(windowController: windowController, initialTransition: initialTranstion)
-    }
-
     ///
     /// `true` once the root window is neither visible, miniaturized, nor attached as
     /// a sheet. Never loads the window: one that was never loaded was never shown.
@@ -98,8 +93,9 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
 
     open override func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        addChildren(of: transition)
+        let heldChildren = holdChildren(of: transition.presentables)
         transition.perform(on: rootWindowController, in: rootWindowController.contentViewController as? Transition.ViewController, with: options) { [weak self] in
+            self?.releaseChildren(heldChildren)
             self?.removeChildrenIfNeeded()
             #if StateRestoration
             self?.invalidateRestorationStateIfNeeded()
@@ -155,8 +151,9 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
             guard let self else { return }
             self.removeChildrenIfNeeded()
             // The same check the parent prunes with, so an override that keeps the
-            // scene holds here too.
-            if self.parent != nil, self.isRemovableFromParent {
+            // scene holds here too. A transition in progress that is about to show the
+            // scene also keeps it; the parent prunes it when that transition completes.
+            if self.parent != nil, !self.isHeldByParent, self.isRemovableFromParent {
                 self.removeFromParent()
             }
         }

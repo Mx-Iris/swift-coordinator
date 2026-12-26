@@ -3,9 +3,6 @@
 import AppKit
 
 extension NSViewController {
-    @available(*, deprecated, renamed: "ViewPresentationMode")
-    public typealias PresentationMode = ViewPresentationMode
-
     ///
     /// The most recently presented view controller reachable from the receiver.
     ///
@@ -63,28 +60,6 @@ extension NSViewController {
         for presentedViewController in currentlyPresentedViewControllers {
             presentedViewController.dismissPresentedViewControllersRecursively()
             dismiss(presentedViewController)
-        }
-    }
-
-    // MARK: Deprecated
-
-    ///
-    /// - Parameter transitionOptions:
-    ///     Ignored. AppKit does not allow the presentation animations of sheets,
-    ///     popovers or modal windows to be disabled, and a custom animator controls
-    ///     its own timing.
-    ///
-    @available(*, deprecated, message: "An implementation detail of the present and presentOnRoot transitions; use those transitions instead.")
-    public func present(onRoot: Bool, _ viewController: NSViewController, mode: ViewPresentationMode, options transitionOptions: SwiftCoordinator.TransitionOptions = .default, completion: PresentationHandler?) {
-        presentForTransition(viewController, mode: mode, onRoot: onRoot) {
-            completion?()
-        }
-    }
-
-    @available(*, deprecated, message: "An implementation detail of the dismiss and dismissToRoot transitions; use those transitions instead.")
-    public func dismiss(toRoot: Bool, completion: PresentationHandler?) {
-        dismissForTransition(toRoot: toRoot) {
-            completion?()
         }
     }
 }

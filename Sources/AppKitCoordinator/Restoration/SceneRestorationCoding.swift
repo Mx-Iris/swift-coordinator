@@ -12,7 +12,7 @@ import AppKit
 ///     already written by a previous version of the app.
 ///
 enum SceneRestorationCoding {
-    static let routeKey = "CocoaCoordinatorSceneRestorationRoute"
+    static let routeKey = "AppKitCoordinatorSceneRestorationRoute"
 
     static func encodedRoute(_ route: some Encodable) -> Data? {
         do {

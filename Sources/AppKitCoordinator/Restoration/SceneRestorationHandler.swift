@@ -14,7 +14,7 @@ import AppKit
 ///     it follow the Swift module or type name — orphans every archive already
 ///     written by a previous version of the app.
 ///
-@objc(CocoaCoordinatorSceneRestorationHandler)
+@objc(AppKitCoordinatorSceneRestorationHandler)
 final class SceneRestorationHandler: NSObject, NSWindowRestoration {
     @MainActor
     static func restoreWindow(

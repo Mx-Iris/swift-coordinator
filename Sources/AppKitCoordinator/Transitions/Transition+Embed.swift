@@ -189,24 +189,4 @@ extension Transition where ViewController: NSViewController {
     }
 }
 
-// MARK: - Deprecated
-
-extension Transition where ViewController: NSViewController {
-    @available(*, deprecated, message: "Pass the NSView or NSViewController directly.")
-    @_disfavoredOverload
-    public static func embed(_ presentable: any ViewPresentable, in container: any Container, replacing: Bool = true) -> Self {
-        embed(presentable, containerViewController: { container.containedViewController }, containerView: { container.view }, replacing: replacing)
-    }
-
-    @available(*, deprecated, message: "Pass the NSView or NSViewController directly.")
-    @_disfavoredOverload
-    public static func transition(
-        to presentable: any ViewPresentable,
-        in container: any Container,
-        options viewTransitionOptions: NSViewController.TransitionOptions = []
-    ) -> Self {
-        transition(to: presentable, containerViewController: { container.containedViewController }, containerView: { container.view }, options: viewTransitionOptions)
-    }
-}
-
 #endif

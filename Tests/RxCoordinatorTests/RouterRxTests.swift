@@ -134,17 +134,4 @@ final class RouterRxTests: XCTestCase {
         XCTAssertEqual(firstSubscriberRoutes, [.first])
         XCTAssertEqual(secondSubscriberRoutes, [.first])
     }
-
-    /// Uses the deprecated name on purpose; the deprecation keeps it from warning.
-    @available(*, deprecated)
-    func testDeprecatedDidCompleteTransitionStillEmits() {
-        let coordinator = RxTestCoordinator()
-        var emittedRoutes: [RxTestRoute] = []
-        let disposeBag = DisposeBag()
-        coordinator.rx.didCompleteTransition().subscribe(onNext: { emittedRoutes.append($0) }).disposed(by: disposeBag)
-
-        coordinator.trigger(.first)
-
-        XCTAssertEqual(emittedRoutes, [.first])
-    }
 }

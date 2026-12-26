@@ -42,8 +42,10 @@ final class TestViewCoordinator: ViewCoordinator<TestRoute, BasicViewTransition>
 final class ManualTransitionDriver {
     private(set) var pendingCompletion: PresentationHandler?
 
-    func makeTransition() -> BasicViewTransition {
-        BasicViewTransition(presentables: []) { _, completion in
+    func makeTransition<WindowController, ViewController>(
+        presenting presentables: [any Presentable] = []
+    ) -> Transition<WindowController, ViewController> {
+        Transition(presentables: presentables) { _, completion in
             self.pendingCompletion = completion
         }
     }
@@ -81,20 +83,7 @@ final class TestSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransiti
     }
 }
 
-/// A router written before `trigger(_:with:completion:)` became the requirement: it
-/// implements only `contextTrigger`. Its conformance is expected to warn that a
-/// deprecated default implementation satisfies `trigger(_:with:completion:)`.
-@MainActor
-final class LegacyContextTriggerRouter: Router {
-    private(set) var triggeredRoutes: [TestRoute] = []
-
-    func contextTrigger(_ route: TestRoute, with options: TransitionOptions, completion: ContextPresentationHandler?) {
-        triggeredRoutes.append(route)
-        completion?(AppTransition.none())
-    }
-}
-
-/// A router that implements only the current requirement.
+/// A router that implements only the protocol's one requirement.
 @MainActor
 final class TriggerOnlyRouter: Router {
     private(set) var triggeredRoutes: [TestRoute] = []

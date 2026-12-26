@@ -19,19 +19,9 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
         initialTransition.map { performTransition($0) }
     }
 
-    @available(*, deprecated, renamed: "init(initialTransition:)")
-    public convenience init(initialTranstion: Transition?) {
-        self.init(initialTransition: initialTranstion)
-    }
-
     @available(*, unavailable)
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    /// Adds every coordinator contained in the transition's presentables as a child.
-    func addChildren(of transition: Transition) {
-        transition.presentables.compactMap { $0 as? CoordinatorNode }.forEach(addChild(_:))
     }
 
     ///
@@ -40,19 +30,10 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
     /// and to the observers of `completedRoutes()`.
     ///
     open func trigger(_ route: Route, with options: TransitionOptions, completion: PresentationHandler?) {
-        performRoute(route, with: options) { _ in completion?() }
-    }
-
-    @available(*, deprecated, renamed: "trigger(_:with:completion:)")
-    open func contextTrigger(_ route: Route, with options: TransitionOptions = .default, completion: ContextPresentationHandler? = nil) {
-        performRoute(route, with: options, completion: completion)
-    }
-
-    private func performRoute(_ route: Route, with options: TransitionOptions, completion: ContextPresentationHandler?) {
         let transition = prepareTransition(for: route)
         performTransition(transition, with: options) { [weak self] in
             guard let self else { return }
-            completion?(transition)
+            completion?()
             finishTransition(for: route)
         }
     }
@@ -142,9 +123,5 @@ extension Coordinator {
         }
     }
 }
-
-/// Kept so code that treats a coordinator as `any TransitionPerformer` still compiles.
-@available(*, deprecated, message: "Coordinating declares performTransition(_:with:completion:) itself.")
-extension Coordinator: TransitionPerformer {}
 
 #endif

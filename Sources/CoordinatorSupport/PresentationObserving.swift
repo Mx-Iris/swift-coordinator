@@ -1,5 +1,3 @@
-import SwiftCoordinator
-
 ///
 /// Adopted by a presentable that wants to know when a transition shows it.
 ///

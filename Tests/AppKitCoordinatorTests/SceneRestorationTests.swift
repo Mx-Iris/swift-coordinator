@@ -86,7 +86,18 @@ final class SceneRestorationEncodingTests: XCTestCase {
         XCTAssertEqual(window.identifier, NSUserInterfaceItemIdentifier("TestScene"))
         XCTAssertTrue(window.isRestorable)
         let restorationClass = try XCTUnwrap(window.restorationClass)
-        XCTAssertEqual(NSStringFromClass(restorationClass), "CocoaCoordinatorSceneRestorationHandler")
+        XCTAssertEqual(NSStringFromClass(restorationClass), "AppKitCoordinatorSceneRestorationHandler")
+    }
+
+    /// The key is part of the persisted format: renaming it orphans every saved window.
+    func testEncodingStoresTheRouteUnderAStableKey() throws {
+        let scene = RestorableTestSceneCoordinator()
+        scene.restorationIdentifier = NSUserInterfaceItemIdentifier("TestScene")
+        scene.routeToRestore = .list
+
+        let decoder = try encodeRestorableState(of: scene.recordingWindowController)
+
+        XCTAssertNotNil(decoder.decodeObject(of: NSData.self, forKey: "AppKitCoordinatorSceneRestorationRoute"))
     }
 
     func testEncodingStoresRestorationRouteInCoder() throws {
@@ -343,7 +354,7 @@ final class SceneRestorationHandlerTests: XCTestCase {
     }
 
     func testRestorationHandlerObjectiveCNameIsStable() {
-        XCTAssertEqual(NSStringFromClass(SceneRestorationHandler.self), "CocoaCoordinatorSceneRestorationHandler")
+        XCTAssertEqual(NSStringFromClass(SceneRestorationHandler.self), "AppKitCoordinatorSceneRestorationHandler")
     }
 }
 

@@ -99,16 +99,6 @@ extension Transition where ViewController: NSSplitViewController {
         setCollapsed(false, itemAt: itemIndex)
     }
 
-    @available(*, deprecated, renamed: "collapseItem(at:)")
-    public static func collapse(itemAt itemIndex: Int) -> Self {
-        collapseItem(at: itemIndex)
-    }
-
-    @available(*, deprecated, renamed: "expandItem(at:)")
-    public static func expand(itemAt itemIndex: Int) -> Self {
-        expandItem(at: itemIndex)
-    }
-
     private static func setCollapsed(_ collapsed: Bool, itemAt itemIndex: Int) -> Self {
         Self(presentables: []) { context, completion in
             guard let splitViewController = context.viewController,

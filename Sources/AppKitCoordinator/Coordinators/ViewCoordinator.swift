@@ -15,11 +15,6 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
         super.init(initialTransition: initialTransition)
     }
 
-    @available(*, deprecated, renamed: "init(rootViewController:initialTransition:)")
-    public convenience init(rootViewController: Transition.ViewController, initialTranstion: Transition?) {
-        self.init(rootViewController: rootViewController, initialTransition: initialTranstion)
-    }
-
     /// ViewPresentable conformance. Returns the type-erased rootViewController.
     public var viewController: NSViewController {
         return rootViewController
@@ -33,8 +28,9 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
 
     open override func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        addChildren(of: transition)
+        let heldChildren = holdChildren(of: transition.presentables)
         transition.perform(on: nil, in: rootViewController, with: options) { [weak self] in
+            self?.releaseChildren(heldChildren)
             self?.removeChildrenIfNeeded()
             completion?()
         }

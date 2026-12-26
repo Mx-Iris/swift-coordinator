@@ -3,9 +3,14 @@
 import AppKit
 
 @MainActor
-public protocol TransitionProtocol: TransitionContext {
+public protocol TransitionProtocol {
     associatedtype WindowController
     associatedtype ViewController
+
+    /// What the transition shows to the user. Coordinators among them become children
+    /// of the coordinator performing the transition.
+    var presentables: [any Presentable] { get }
+
     func perform(on windowController: WindowController?, in viewController: ViewController?, with options: TransitionOptions, completion: PresentationHandler?)
     static func multiple(_ transitions: [Self]) -> Self
 }
