@@ -186,11 +186,13 @@ extension UINavigationController {
         completion: @escaping PresentationHandler,
         change: (_ isAnimated: Bool) -> Void
     ) {
+        let endChange = animated ? prepareForAnimatedChange(showing: presentables.last?.viewController) : {}
         ContainerChange.perform(
             in: self,
             isAnimated: animated,
             isInPlace: isInPlace ?? { presentables.allSatisfy { self.viewControllers.contains($0.viewController) } },
             completion: {
+                endChange()
                 // One that UIKit refused, or an interactive push that was cancelled, has shown
                 // nothing.
                 for presentable in presentables where self.viewControllers.contains(presentable.viewController) {

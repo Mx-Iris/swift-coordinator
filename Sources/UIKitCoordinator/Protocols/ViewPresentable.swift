@@ -55,11 +55,21 @@ extension ViewPresentable {
 
         // Before it becomes the root, because UIKit takes what it dismisses off the screen. It
         // may do so only after this method has returned, and then the root has to be set again.
+        weak let presentationWindow = newRoot.viewIfLoaded?.window
         newRoot.presentingViewController?.dismiss(animated: false) {
             removePreviousRootView()
-            guard window.rootViewController === newRoot, newRoot.viewIfLoaded?.window !== window else { return }
-            window.rootViewController = nil
-            window.rootViewController = newRoot
+            Task {
+                // On Mac Catalyst a sheet has a window of its own, which takes the view off the
+                // screen once more when it is released, soon after the dismissal has completed.
+                var lookCount = 0
+                while presentationWindow != nil, presentationWindow !== window, lookCount < 100 {
+                    lookCount += 1
+                    try? await Task.sleep(nanoseconds: 10_000_000)
+                }
+                guard window.rootViewController === newRoot, newRoot.viewIfLoaded?.window !== window else { return }
+                window.rootViewController = nil
+                window.rootViewController = newRoot
+            }
         }
 
         window.rootViewController = newRoot

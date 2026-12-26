@@ -143,6 +143,7 @@ case .openArticle(let identifier):
 - **Outside a window, changes to a navigation stack or to pages are not animated.** UIKit would otherwise put them off until the view controller is in a window.
 - **`removeChild(_:)` compares identity.** XCoordinator compared view controllers, so it also removed other children with the same one. It no longer removes any other children that have left the screen; call `removeChildrenIfNeeded()` for that.
 - **Coordinators that share a navigation controller** share one `delegate`, too. The child stays until you call `removeFromParent()`.
+- **An animation needs a transition.** Pushing a view controller on the navigation controller yourself uses UIKit's animation, even if you set a `ViewControllerAnimation` as its `transitioningDelegate`. Popping it uses the dismissal animation in any case. Keeping the delegate ready for such a push would disable UIKit's gestures for swiping back.
 - **The velocity needed to swipe back** depends on the width of the navigation controller's view, not on the width of the screen.
 
 ## `Transition<…>` inside a coordinator

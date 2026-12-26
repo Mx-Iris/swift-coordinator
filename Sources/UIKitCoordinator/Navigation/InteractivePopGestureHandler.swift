@@ -10,7 +10,11 @@ package import UIKit
 /// always performs UIKit's own animation. For a custom animation the handler takes that
 /// target's place; for the others it puts it back. This needs the name of the target's
 /// action. Should UIKit rename it, `takeOver()` does nothing, and swiping back performs
-/// UIKit's animation or, after a custom one, nothing.
+/// UIKit's animation, or nothing where UIKit refuses its own gestures.
+///
+/// It does that in a method of its delegate that is not public, so with this delegate it does
+/// not: while the navigation controller's delegate implements the method that provides
+/// animations, whatever that returns, and after an interruptible custom animation.
 ///
 /// Seen in UIKit from iOS 18.7 to 27.0, for both of its pop gestures. The conditions UIKit's
 /// own delegate applies there, and this one has to replace, are noted where they are used.
@@ -128,8 +132,8 @@ package final class InteractivePopGestureHandler: NSObject {
 
 extension InteractivePopGestureHandler: UIGestureRecognizerDelegate {
     package func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        // UIKit checks for a transition in progress in a method that is not public, and that
-        // refuses every gesture after a custom animation.
+        // UIKit checks for a transition in progress in the method that this delegate does without;
+        // see the class.
         guard let animationDelegate,
               let navigationController = animationDelegate.navigationController,
               navigationController.viewControllers.count > 1,

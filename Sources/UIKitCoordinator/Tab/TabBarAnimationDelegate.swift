@@ -31,6 +31,11 @@ final class TabBarAnimationDelegate: NSObject {
     private(set) nonisolated(unsafe) weak var delegate: (any UITabBarControllerDelegate)?
 
     /// The methods of the protocol this class answers itself, whatever `delegate` implements.
+    ///
+    /// Claiming the two for animations all the time has no side effect, unlike the corresponding
+    /// one of a navigation controller's delegate: UIKit calls them for each change, and treats
+    /// `nil` like a missing method, by using the animation it has by default. Nothing else in it
+    /// depends on them. (Checked in UIKit of iOS 18.7 and 27.0.)
     private nonisolated static let ownSelectors: Set<Selector> = {
         #if os(visionOS)
         return []

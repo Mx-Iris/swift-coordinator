@@ -135,12 +135,15 @@ extension Transition {
             let isInPlace: @MainActor () -> Bool = { containerViewController.hasShown(shownViewController) }
             // Outside a window UIKit would put off an animated change, and those after it.
             let isAnimated = context.options.animated && hostViewController.viewIfLoaded?.window != nil
+            let navigationController = containerViewController as? UINavigationController
+            let endChange = isAnimated ? navigationController?.prepareForAnimatedChange(showing: shownViewController) : nil
             ContainerChange.perform(
                 in: containerViewController,
                 showing: shownViewController,
                 isAnimated: isAnimated,
                 isInPlace: isInPlace,
                 completion: {
+                    endChange?()
                     // An interactive push that was cancelled has shown nothing.
                     if isInPlace() {
                         if let splitViewController = containerViewController as? UISplitViewController {
