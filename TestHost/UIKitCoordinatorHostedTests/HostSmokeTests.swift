@@ -99,11 +99,15 @@ final class HostSmokeTests: HostedTestCase {
         XCTAssertNil(presentedViewController.presentingViewController, file: file, line: line)
     }
 
-    func testAnimatedPresentWhileAlreadyPresentingIsRejectedWithoutCompletion() async throws {
+    // `UIKitCoordinator` completes a presentation when UIKit releases its completion handler
+    // without having called it. The following tests pin that UIKit keeps the handler for as long
+    // as it may still call it, and no longer.
+
+    func testAnimatedPresentWhileAlreadyPresentingReleasesTheHandlerUncalled() async throws {
         try await assertPresentWhileAlreadyPresentingIsRejected(animated: true)
     }
 
-    func testPresentWithoutAnimationWhileAlreadyPresentingIsRejectedWithoutCompletion() async throws {
+    func testPresentWithoutAnimationWhileAlreadyPresentingReleasesTheHandlerUncalled() async throws {
         try await assertPresentWhileAlreadyPresentingIsRejected(animated: false)
     }
 
@@ -122,15 +126,12 @@ final class HostSmokeTests: HostedTestCase {
         let rejectedViewController = UIViewController()
         let rejectedCompletionProbe = CompletionProbe()
 
-        rootViewController.present(rejectedViewController, animated: animated) {
-            rejectedCompletionProbe.recordCall()
-        }
+        rootViewController.present(rejectedViewController, animated: animated, completion: rejectedCompletionProbe.makeHandler())
 
-        XCTAssertNil(rejectedViewController.presentingViewController, file: file, line: line)
-        let isCompletionCalled = await becomesTrue(within: Self.absenceTimeout) {
-            rejectedCompletionProbe.callCount > 0
+        try await waitUntil("the handler is released", timeout: Self.absenceTimeout, file: file, line: line) {
+            rejectedCompletionProbe.isHandlerReleased
         }
-        XCTAssertFalse(isCompletionCalled, file: file, line: line)
+        XCTAssertEqual(rejectedCompletionProbe.callCount, 0, file: file, line: line)
         XCTAssertNil(rejectedViewController.presentingViewController, file: file, line: line)
         XCTAssertTrue(rootViewController.presentedViewController === presentedViewController, file: file, line: line)
     }
@@ -158,15 +159,72 @@ final class HostSmokeTests: HostedTestCase {
             rootViewController.present(dismissedViewController, animated: false, completion: completion)
         }
         let deferredViewController = UIViewController()
+        let deferredCompletionProbe = CompletionProbe()
 
-        try await waitForCompletion("the deferred present", file: file, line: line) { completion in
-            rootViewController.dismiss(animated: dismissAnimated)
-            rootViewController.present(deferredViewController, animated: true, completion: completion)
+        rootViewController.dismiss(animated: dismissAnimated)
+        rootViewController.present(deferredViewController, animated: true, completion: deferredCompletionProbe.makeHandler())
 
-            XCTAssertNil(deferredViewController.presentingViewController, file: file, line: line)
-            XCTAssertTrue(dismissedViewController.isBeingDismissed, file: file, line: line)
+        XCTAssertNil(deferredViewController.presentingViewController, file: file, line: line)
+        XCTAssertTrue(dismissedViewController.isBeingDismissed, file: file, line: line)
+        try await waitUntil("the handler is called or released", file: file, line: line) {
+            deferredCompletionProbe.callCount > 0 || deferredCompletionProbe.isHandlerReleased
         }
+        XCTAssertEqual(deferredCompletionProbe.callCount, 1, file: file, line: line)
         XCTAssertTrue(rootViewController.presentedViewController === deferredViewController, file: file, line: line)
+    }
+
+    func testDismissRightAfterAnimatedPresentCallsBothHandlers() async throws {
+        try await assertDismissRightAfterPresent(presentAnimated: true, callsPresentHandler: true)
+    }
+
+    func testDismissRightAfterPresentWithoutAnimationReleasesItsHandlerUncalled() async throws {
+        try await assertDismissRightAfterPresent(presentAnimated: false, callsPresentHandler: false)
+    }
+
+    private func assertDismissRightAfterPresent(
+        presentAnimated: Bool,
+        callsPresentHandler: Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        let rootViewController = UIViewController()
+        try await makeVisibleWindow(rootViewController: rootViewController, file: file, line: line)
+        let interruptedViewController = UIViewController()
+        let presentCompletionProbe = CompletionProbe()
+        let dismissCompletionProbe = CompletionProbe()
+
+        rootViewController.present(interruptedViewController, animated: presentAnimated, completion: presentCompletionProbe.makeHandler())
+        rootViewController.dismiss(animated: true, completion: dismissCompletionProbe.makeHandler())
+
+        try await waitUntil("the handler of present is released", file: file, line: line) {
+            presentCompletionProbe.isHandlerReleased
+        }
+        XCTAssertEqual(presentCompletionProbe.callCount, callsPresentHandler ? 1 : 0, file: file, line: line)
+        try await waitUntil("the handler of dismiss is released", file: file, line: line) {
+            dismissCompletionProbe.isHandlerReleased
+        }
+        XCTAssertEqual(dismissCompletionProbe.callCount, 1, file: file, line: line)
+        try await waitUntil("nothing is presented", file: file, line: line) {
+            rootViewController.presentedViewController == nil
+        }
+    }
+
+    func testDismissDuringADismissalCallsItsHandler() async throws {
+        let rootViewController = UIViewController()
+        try await makeVisibleWindow(rootViewController: rootViewController)
+        let presentedViewController = UIViewController()
+        try await waitForCompletion("present") { completion in
+            rootViewController.present(presentedViewController, animated: false, completion: completion)
+        }
+        let secondCompletionProbe = CompletionProbe()
+
+        rootViewController.dismiss(animated: true)
+        presentedViewController.dismiss(animated: true, completion: secondCompletionProbe.makeHandler())
+
+        try await waitUntil("the second handler is released") {
+            secondCompletionProbe.isHandlerReleased
+        }
+        XCTAssertEqual(secondCompletionProbe.callCount, 1)
     }
 
     func testDismissWithNothingPresentedCompletesBeforeReturning() async throws {

@@ -40,8 +40,12 @@ extension UIViewController {
     /// controller presented above it.
     ///
     /// Delivers `presented(from:)` and then calls `completion` once UIKit has finished
-    /// presenting. UIKit drops the completion handler of a presentation it refuses, so a
-    /// refusal is detected here: it logs a warning and calls `completion` alone.
+    /// presenting.
+    ///
+    /// UIKit releases the completion handler of a presentation it refuses, or that is dismissed
+    /// before it has finished, without calling it. That logs a warning and calls `completion`
+    /// alone. Looking at `presentingViewController` instead would not do: it is `nil` too after
+    /// a call UIKit has only postponed, to the end of a dismissal for example.
     ///
     func presentForTransition(
         _ presentable: any ViewPresentable,
@@ -51,9 +55,7 @@ extension UIViewController {
         completion: @escaping PresentationHandler
     ) {
         let presentedViewController = presentable.viewController
-        // Asking UIKit anyway would raise an exception, or, with a presenting view
-        // controller it refuses for another reason, leave no trace to detect: the presented
-        // view controller has a presenting one either way.
+        // UIKit raises an exception instead.
         guard !presentedViewController.isPresentedAndStaying else {
             logger.warning("Couldn't present \(String(describing: presentedViewController), privacy: .public): it is already presented.")
             completion()
@@ -63,34 +65,19 @@ extension UIViewController {
             presentedViewController.transitioningDelegate = animation
         }
 
-        var hasCompleted = false
-        let completeOnce: PresentationHandler = {
-            guard !hasCompleted else { return }
-            hasCompleted = true
-            completion()
-        }
-        let completeAsRefused: PresentationHandler = {
-            guard !hasCompleted else { return }
-            logger.warning("UIKit refused to present \(String(describing: presentedViewController), privacy: .public). The presenting view controller must be in a window and not be presenting already.")
-            completeOnce()
-        }
-
-        let presentingViewController = onRoot ? self : topmostViewControllerForPresenting
-        presentingViewController.present(presentedViewController, animated: animated) {
+        let presentationCompletion = FallbackCompletion {
             // Also called when an interactive presentation was cancelled.
             if presentedViewController.isPresentedAndStaying {
                 presentable.notifyPresented(from: self)
             }
-            completeOnce()
+            completion()
+        } whenReleased: {
+            logger.warning("UIKit didn't present \(String(describing: presentedViewController), privacy: .public), or not to the end. The presenting view controller must be in a window and not be presenting already, and the presentation must not be dismissed before it has finished.")
+            completion()
         }
-
-        guard !presentedViewController.isPresentedAndStaying else { return }
-        // Not presented yet. While another transition of the presenting view controller is in
-        // progress, UIKit postpones the presentation to the end of that transition, so only
-        // then does it show whether UIKit accepted it.
-        presentingViewController.performAfterTransitionInProgress {
-            guard !presentedViewController.isPresentedAndStaying else { return }
-            completeAsRefused()
+        let presentingViewController = onRoot ? self : topmostViewControllerForPresenting
+        presentingViewController.present(presentedViewController, animated: animated) {
+            presentationCompletion.fulfill()
         }
     }
 

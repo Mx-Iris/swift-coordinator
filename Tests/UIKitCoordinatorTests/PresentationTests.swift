@@ -9,10 +9,10 @@ import UIKitCoordinator
 struct PresentationTests {
     // MARK: Refused by UIKit
 
-    /// Real UIKit, no stand-ins: without a window it refuses to present and drops the
+    /// Real UIKit, no stand-ins: without a window it refuses to present and releases the
     /// completion handler.
-    @Test("a presentation UIKit refuses completes at once, and the next step still runs")
-    func refusedPresentationCompletes() {
+    @Test("a presentation UIKit refuses completes, and the next step still runs")
+    func refusedPresentationCompletes() async {
         let presentedCoordinator = PresentationRecordingViewCoordinator()
         let coordinator = TestViewCoordinator()
         var events: [String] = []
@@ -21,6 +21,7 @@ struct PresentationTests {
             .multiple(.present(presentedCoordinator), .perform { events.append("next step") })
         ) { events.append("completion") }
 
+        await yieldToMainActor { events.contains("completion") }
         #expect(events == ["next step", "completion"])
         #expect(presentedCoordinator.presentationCallbackCount == 0)
         #expect(coordinator.children.isEmpty)
@@ -78,7 +79,7 @@ struct PresentationTests {
     }
 
     @Test("present goes above what is presented, presentOnRoot stays on the root")
-    func presentTargetsTheTopmostViewController() {
+    func presentTargetsTheTopmostViewController() async {
         let rootViewController = SimulatedPresentationViewController()
         let firstViewController = SimulatedPresentationViewController()
         let secondViewController = SimulatedPresentationViewController()
@@ -92,6 +93,7 @@ struct PresentationTests {
         rootViewController.presentationOutcome = .refused
         var completionCount = 0
         BasicViewTransition.presentOnRoot(SimulatedPresentationViewController()).perform(on: rootViewController, with: .default) { completionCount += 1 }
+        await yieldToMainActor { completionCount > 0 }
         #expect(completionCount == 1)
         #expect(rootViewController.requestedAnimations.count == 2)
     }
@@ -137,19 +139,24 @@ struct PresentationTests {
         #expect(presentedCoordinator.presentationCallbackCount == 1)
     }
 
-    @Test("a presentation refused during another transition completes when that one ends")
-    func refusalDuringATransitionCompletesAtItsEnd() {
+    @Test("a presentation refused at the end of another transition completes then")
+    func refusalDuringATransitionCompletesAtItsEnd() async {
         let rootViewController = SimulatedPresentationViewController()
         let transitionInProgress = SimulatedTransitionCoordinator()
         rootViewController.simulatedTransitionCoordinator = transitionInProgress
-        rootViewController.presentationOutcome = .refused
+        rootViewController.presentationOutcome = .refusedAfterPostponing
+        let refusedCoordinator = PresentationRecordingViewCoordinator()
         var completionCount = 0
 
-        BasicViewTransition.present(SimulatedPresentationViewController()).perform(on: rootViewController, with: .default) { completionCount += 1 }
+        BasicViewTransition.present(refusedCoordinator).perform(on: rootViewController, with: .default) { completionCount += 1 }
+        // Time enough for a completion that does not wait.
+        await yieldToMainActor { completionCount > 0 }
         #expect(completionCount == 0)
 
         transitionInProgress.finish()
+        await yieldToMainActor { completionCount > 0 }
         #expect(completionCount == 1)
+        #expect(refusedCoordinator.presentationCallbackCount == 0)
     }
 
     // MARK: Animations

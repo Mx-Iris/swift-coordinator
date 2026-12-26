@@ -145,6 +145,17 @@ final class PresentationRecordingViewCoordinator: ViewCoordinator<TestRoute, Bas
     }
 }
 
+// MARK: - Waiting
+
+/// Gives work queued on the main actor the chance to run, until `condition` holds. For
+/// completions that follow on a later turn of the main actor.
+@MainActor
+func yieldToMainActor(until condition: () -> Bool) async {
+    for _ in 0 ..< 1000 where !condition() {
+        await Task.yield()
+    }
+}
+
 // MARK: - UIKit stand-ins
 
 ///
@@ -159,10 +170,13 @@ final class SimulatedPresentationViewController: UIViewController {
     /// What a call to `present` leads to.
     enum PresentationOutcome {
         case accepted
-        /// Nothing is presented, and the completion handler is dropped.
+        /// Nothing is presented, and the completion handler is released without being called.
         case refused
         /// The presentation is accepted once the transition in progress has ended.
         case postponed
+        /// The completion handler is kept until the transition in progress has ended, and the
+        /// presentation refused then.
+        case refusedAfterPostponing
     }
 
     var presentationOutcome = PresentationOutcome.accepted
@@ -191,6 +205,10 @@ final class SimulatedPresentationViewController: UIViewController {
         case .postponed:
             simulatedTransitionCoordinator?.animate(alongsideTransition: nil) { _ in
                 self.beginPresentation(of: viewControllerToPresent, completion: completion)
+            }
+        case .refusedAfterPostponing:
+            simulatedTransitionCoordinator?.animate(alongsideTransition: nil) { _ in
+                withExtendedLifetime(completion) {}
             }
         }
     }

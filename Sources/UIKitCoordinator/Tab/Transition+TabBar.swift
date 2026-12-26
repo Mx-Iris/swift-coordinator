@@ -33,6 +33,7 @@ extension Transition where ViewController: UITabBarController {
     public static func set(_ presentables: [any ViewPresentable], animation: ViewControllerAnimation? = nil) -> Self {
         Self(presentables: presentables, animation: animation?.tabPresentationAnimation) { context, completion in
             let tabBarController = context.viewController
+            let previousViewControllers = tabBarController.viewControllers ?? []
             let viewControllers = presentables.map { $0.viewController }
             tabBarController.changeTabsForTransition(
                 selecting: tabBarController.viewControllerSelectedAfterSetting(viewControllers),
@@ -41,6 +42,7 @@ extension Transition where ViewController: UITabBarController {
             ) {
                 tabBarController.setViewControllers(viewControllers, animated: context.options.animated)
             } completion: {
+                tabBarController.removeChildren(noLongerTabs: previousViewControllers)
                 presentables.forEach { $0.notifyPresented(from: tabBarController) }
                 completion()
             }
@@ -138,6 +140,28 @@ extension UITabBarController {
         }
         changes()
         performAfterTransitionInProgress(completion)
+    }
+
+    ///
+    /// Removes those of `previousViewControllers` that are no longer tabs from the children.
+    ///
+    /// UIKit does that itself, except for tabs that were behind the More tab. As children they
+    /// would count as still in use, and their coordinators would never be pruned. One that was
+    /// being shown there also stays on the navigation stack of the More tab.
+    ///
+    fileprivate func removeChildren(noLongerTabs previousViewControllers: [UIViewController]) {
+        let viewControllers = viewControllers ?? []
+        let removedViewControllers = previousViewControllers.filter { !viewControllers.contains($0) }
+        #if !os(tvOS) && !os(visionOS)
+        if removedViewControllers.contains(where: { $0.parent is UINavigationController && $0.parent === moreNavigationController }) {
+            moreNavigationController.popToRootViewController(animated: false)
+        }
+        #endif
+        for viewController in removedViewControllers where viewController.parent === self {
+            viewController.willMove(toParent: nil)
+            viewController.viewIfLoaded?.removeFromSuperview()
+            viewController.removeFromParent()
+        }
     }
 
     /// The view controller UIKit will newly select when the tabs become `newViewControllers`,

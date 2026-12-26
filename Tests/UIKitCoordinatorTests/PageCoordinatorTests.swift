@@ -166,35 +166,6 @@ struct PageCoordinatorTests {
         coordinator.performTransition(.set(thirdCoordinator, direction: .forward))
         #expect(coordinator.children.map(ObjectIdentifier.init) == [secondCoordinator, thirdCoordinator].map(ObjectIdentifier.init))
     }
-
-    // MARK: Fallback completion
-
-    @Test("a completion handler that was called does not run again when it is released")
-    func fulfilledCompletionRunsOnce() async {
-        var completionCount = 0
-        do {
-            let fallbackCompletion = FallbackCompletion { completionCount += 1 }
-            fallbackCompletion.fulfill()
-            fallbackCompletion.fulfill()
-        }
-        #expect(completionCount == 1)
-
-        await Task { @MainActor in }.value
-        #expect(completionCount == 1)
-    }
-
-    @Test("a completion handler that is released without being called still runs once")
-    func releasedCompletionRuns() async {
-        var completionCount = 0
-        do {
-            _ = FallbackCompletion { completionCount += 1 }
-        }
-
-        for _ in 0 ..< 1000 where completionCount == 0 {
-            await Task.yield()
-        }
-        #expect(completionCount == 1)
-    }
 }
 
 extension UIPageViewController.TransitionStyle {
