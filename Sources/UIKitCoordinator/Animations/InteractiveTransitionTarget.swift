@@ -63,6 +63,11 @@ final class InteractiveTransition {
     private(set) var isCancelled = false
     private var hasEnded = false
 
+    /// Whether UIKit has begun a transition with the interaction controller. It can begin long
+    /// after the gesture: as a later step of a `.multiple` chain, or, for a presentation, once a
+    /// dismissal has ended.
+    private var hasInteractionBegun = false
+
     /// The one `animation` had when the transition started.
     private let interactionController: (any PercentDrivenInteractionController)?
 
@@ -70,34 +75,85 @@ final class InteractiveTransition {
     private let viewControllers: [UIViewController]
     private weak var transitionCoordinator: (any UIViewControllerTransitionCoordinator)?
 
+    /// Those of transitions that were in progress before this one, and may be interactive too.
+    private let earlierTransitionCoordinators = NSHashTable<AnyObject>.weakObjects()
+
+    /// Call before the transition is performed.
     init(animation: (any TransitionAnimation)?, viewControllers: [UIViewController]) {
         self.animation = animation
         self.interactionController = animation?.interactionController
         self.viewControllers = viewControllers
+        for viewController in viewControllers {
+            earlierTransitionCoordinators.add(viewController.transitionCoordinator)
+        }
     }
 
     ///
     /// Follows UIKit's transition in progress, if it is not followed already.
     ///
-    /// Call it whenever the gesture changes, not only at the start: UIKit's transition can
-    /// begin later, after a previous one or as a later step of a `.multiple` chain.
+    /// Call it whenever the gesture changes, not only at the start, because UIKit's transition
+    /// can begin later.
     ///
     func observeTransitionInProgress() {
         // A transition found after this one has ended is another one.
         guard !hasEnded,
-              let transitionCoordinator = viewControllers.lazy.compactMap({ $0.transitionCoordinator }).first,
+              let transitionCoordinator = viewControllers.lazy
+                  .compactMap({ $0.transitionCoordinator })
+                  .first(where: { !self.earlierTransitionCoordinators.contains($0) }),
               transitionCoordinator !== self.transitionCoordinator
         else { return }
         self.transitionCoordinator = transitionCoordinator
+        if transitionCoordinator.initiallyInteractive {
+            hasInteractionBegun = true
+        }
         transitionCoordinator.notifyWhenInteractionChanges { context in
             self.isCancelled = context.isCancelled
         }
     }
 
+    /// Lets the transition run to its end. One that has not begun yet will not be interactive.
+    func finishInteraction() {
+        // Without an interaction controller the transition has ended already, or was never
+        // interactive.
+        guard let animation, let interactionController = animation.interactionController else { return }
+        interactionController.finish()
+        animation.cleanup()
+    }
+
+    ///
+    /// Takes the transition back, unless the interaction has ended already. One that has not
+    /// begun yet is taken back as soon as it begins.
+    ///
     func cancelInteraction() {
-        guard let animation, let interactionController = animation.interactionController, transitionCoordinator?.isInteractive == true else { return }
+        guard !hasEnded, let animation, let interactionController, animation.interactionController === interactionController else { return }
+        observeTransitionInProgress()
+        guard hasInteractionBegun else {
+            cancelOnceInteractionBegins()
+            return
+        }
+        guard transitionCoordinator?.isInteractive == true else { return }
         interactionController.cancel()
         animation.cleanup()
+    }
+
+    ///
+    /// Until UIKit has asked for the interaction controller, cancelling that has no effect. And
+    /// without it the transition would run to its end, so it stays until then.
+    ///
+    /// UIKit doesn't tell when a transition begins, so this has to look for it.
+    ///
+    private func cancelOnceInteractionBegins() {
+        Task { [weak self] in
+            while true {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                guard let self, !hasEnded else { return }
+                observeTransitionInProgress()
+                if hasInteractionBegun {
+                    cancelInteraction()
+                    return
+                }
+            }
+        }
     }
 
     /// Call once the transition has ended, finished or cancelled.

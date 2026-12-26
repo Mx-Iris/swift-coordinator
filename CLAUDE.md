@@ -138,7 +138,7 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 - **Coordinators sharing a navigation controller** share one `NavigationAnimationDelegate`, kept alive by the navigation controller through an associated object. While a coordinator above has the same root view controller, `NavigationCoordinator.isRemovableFromParent` is `false`; the child must be removed explicitly.
 - **Coordinators in split view columns and among the pages of a `PageCoordinatorDataSource` are held** (`SplitColumnContents`, `PageCoordinator.holdPageCoordinators(including:)`) for as long as they are there: their view controllers can have neither parent nor window while off screen, and would be pruned.
 - **`transitioningDelegate` is weak.** The library does not keep a `ViewControllerAnimation` alive; the documentation tells callers to.
-- **An interaction controller exists only between `start()` and `cleanup()`.** UIKit makes every transition interactive that has one, so one left behind freezes the next transition. Each `start()` gets one `cleanup()`.
+- **An interaction controller exists only between `start()` and `cleanup()`.** UIKit makes every transition interactive that has one, so one left behind freezes the next transition. Each `start()` gets one `cleanup()`. Cancelling it before UIKit has asked for it has no effect, so `InteractiveTransition` keeps it and cancels once the interaction has begun.
 
 ## Transition Factories
 

@@ -43,28 +43,23 @@ extension ViewCoordinator {
         shouldFinish: @escaping @MainActor (GestureRecognizer) -> Bool,
         completion: PresentationHandler? = nil
     ) {
-        var animation: (any TransitionAnimation)?
-        registerInteractiveTransition(
+        var interactiveTransition: InteractiveTransition?
+        addInteractiveTransitionTarget(
             for: route,
             triggeredBy: recognizer,
             handler: { recognizer, startTransition in
                 switch recognizer.state {
                 case .began:
-                    animation = startTransition()
+                    interactiveTransition = startTransition()
                 case .changed:
-                    animation?.interactionController?.update(progress(recognizer))
+                    interactiveTransition?.animation?.interactionController?.update(progress(recognizer))
                 case .ended, .cancelled, .failed:
-                    // Without an interaction controller the transition has ended already, or was
-                    // never interactive. Its completion cleans the animation up.
-                    if let startedAnimation = animation, let interactionController = startedAnimation.interactionController {
-                        if recognizer.state == .ended, shouldFinish(recognizer) {
-                            interactionController.finish()
-                        } else {
-                            interactionController.cancel()
-                        }
-                        startedAnimation.cleanup()
+                    if recognizer.state == .ended, shouldFinish(recognizer) {
+                        interactiveTransition?.finishInteraction()
+                    } else {
+                        interactiveTransition?.cancelInteraction()
                     }
-                    animation = nil
+                    interactiveTransition = nil
                 case .possible:
                     break
                 @unknown default:
@@ -84,6 +79,12 @@ extension ViewCoordinator {
     /// gesture drives it. See there for what the route's transition needs, when the route is
     /// reported, and how long the registration lasts.
     ///
+    /// It also handles a gesture that ends before UIKit begins the transition, which can be a
+    /// later step of a `.multiple` chain, or a presentation postponed by a dismissal. Here that
+    /// is up to `handler`: until the transition has begun, `finish()` and `cancel()` have no
+    /// effect, and nothing drives it afterwards. Calling `cleanup()` on the animation instead
+    /// lets the transition run to its end without a gesture.
+    ///
     /// - Parameters:
     ///   - route: The route to perform.
     ///   - recognizer: The gesture recognizer that drives the transition.
@@ -99,13 +100,29 @@ extension ViewCoordinator {
         handler: @escaping @MainActor (_ recognizer: GestureRecognizer, _ startTransition: () -> (any TransitionAnimation)?) -> Void,
         completion: PresentationHandler? = nil
     ) {
+        addInteractiveTransitionTarget(
+            for: route,
+            triggeredBy: recognizer,
+            handler: { recognizer, startTransition in
+                handler(recognizer) { startTransition()?.animation }
+            },
+            completion: completion
+        )
+    }
+
+    private func addInteractiveTransitionTarget<GestureRecognizer: UIGestureRecognizer>(
+        for route: Route,
+        triggeredBy recognizer: GestureRecognizer,
+        handler: @escaping @MainActor (_ recognizer: GestureRecognizer, _ startTransition: () -> InteractiveTransition?) -> Void,
+        completion: PresentationHandler?
+    ) {
         let target = InteractiveTransitionTarget(gestureRecognizer: recognizer) { [weak self] target, recognizer in
             guard let recognizer = recognizer as? GestureRecognizer else { return }
             handler(recognizer) {
                 guard let self else { return nil }
                 let interactiveTransition = self.startInteractiveTransition(for: route, completion: completion)
                 target.interactiveTransition = interactiveTransition
-                return interactiveTransition.animation
+                return interactiveTransition
             }
         }
         interactiveTransitionTargets.removeAll { $0.gestureRecognizer == nil }

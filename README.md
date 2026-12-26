@@ -473,6 +473,8 @@ libraryCoordinator.registerInteractiveTransition(
 
 The route's transition must be created with an interactive animation, as in `.push(detailViewController, animation: .fade)`. The route is reported as completed unless the gesture cancels it. A closure that uses the coordinator must capture it weakly.
 
+On Mac Catalyst, avoid cancelling an interactive presentation or dismissal that is not full screen: UIKit itself leaves the window of the presented view controller in the wrong state, with or without this library.
+
 ## RxSwift
 
 `RxCoordinator` offers the same bindings on both platforms:
