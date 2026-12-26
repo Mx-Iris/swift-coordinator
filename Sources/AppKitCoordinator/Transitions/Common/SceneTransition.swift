@@ -1,6 +1,6 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
 
 public typealias SceneTransition<WindowController: NSWindowController, ViewController: NSViewController> = Transition<WindowController, ViewController>
 

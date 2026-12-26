@@ -1,6 +1,7 @@
 #if StateRestoration && canImport(AppKit) && !targetEnvironment(macCatalyst)
 
 import AppKit
+import OSLog
 
 ///
 /// The archive format shared by the encoding hook and the restoration handler: a

@@ -21,9 +21,13 @@ struct SceneRestorationEncodingHook {
     @DynamicSubclassOverride("encodeRestorableStateWithCoder:")
     func encodeRestorableState(_ coder: NSCoder) {
         callSuper(coder)
-        // AppKit encodes restorable state on the main thread.
-        MainActor.assumeIsolated {
-            SceneRestorationEncodingSource.encodeRoute(of: base, into: coder)
+        // AppKit encodes restorable state on the main thread. Only the encoded route
+        // leaves the closure: the coder is not Sendable, so it cannot enter one.
+        let routeData = MainActor.assumeIsolated {
+            SceneRestorationEncodingSource.encodedRoute(of: base)
+        }
+        if let routeData {
+            SceneRestorationCoding.encode(routeData, into: coder)
         }
     }
 }
@@ -57,11 +61,10 @@ final class SceneRestorationEncodingSource: NSObject {
         objc_setAssociatedObject(windowController, &associationKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
-    static func encodeRoute(of windowController: NSWindowController, into coder: NSCoder) {
-        guard let source = objc_getAssociatedObject(windowController, &associationKey) as? SceneRestorationEncodingSource,
-              let routeData = source.encodedRoute()
-        else { return }
-        SceneRestorationCoding.encode(routeData, into: coder)
+    /// The scene's restoration route, encoded, or `nil` when there is none to save.
+    static func encodedRoute(of windowController: NSWindowController) -> Data? {
+        let source = objc_getAssociatedObject(windowController, &associationKey) as? SceneRestorationEncodingSource
+        return source?.encodedRoute()
     }
 }
 

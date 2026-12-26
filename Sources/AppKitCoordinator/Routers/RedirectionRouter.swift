@@ -20,7 +20,7 @@
 
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
 
 @MainActor
 open class RedirectionRouter<ParentRoute: Routable, Route: Routable>: Router, ViewPresentable, PresentationObserving {

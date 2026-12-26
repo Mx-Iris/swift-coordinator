@@ -1,6 +1,7 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
+import OSLog
 
 extension Transition where WindowController: NSWindowController {
     public static func show() -> Self {

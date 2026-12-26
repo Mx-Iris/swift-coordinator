@@ -1,6 +1,6 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
 
 ///
 /// How `present(_:mode:)` and `presentOnRoot(_:mode:)` show a view controller.

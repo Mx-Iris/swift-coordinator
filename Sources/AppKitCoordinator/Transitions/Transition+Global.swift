@@ -1,6 +1,7 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
+import OSLog
 
 // Context-free transitions: they respond globally and depend on no view or window
 // context, so they are available on every Transition, including `AppTransition`.

@@ -1,18 +1,18 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
-import AppKit
+public import AppKit
 
 /// What a coordinator inherits from. On macOS a coordinator is a responder, so it can take
 /// part in the responder chain.
 public typealias CoordinatorSuperclass = NSResponder
 #else
-import Foundation
+public import Foundation
 
 /// What a coordinator inherits from.
 public typealias CoordinatorSuperclass = NSObject
 #endif
 
 import OSLog
-import SwiftCoordinator
+package import SwiftCoordinator
 
 ///
 /// The non-generic base class of every coordinator.

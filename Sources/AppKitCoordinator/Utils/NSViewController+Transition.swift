@@ -24,7 +24,7 @@ extension NSViewController {
     /// animations of sheets, popovers or modal windows to be disabled or retimed, and
     /// a custom animator controls its own timing.
     ///
-    func presentForTransition(_ viewController: NSViewController, mode: ViewPresentationMode, onRoot: Bool, completion: () -> Void) {
+    func presentForTransition(_ viewController: NSViewController, mode: ViewPresentationMode, onRoot: Bool, completion: @MainActor () -> Void) {
         let presentingViewController = onRoot ? self : mostRecentlyPresentedViewController
         switch mode.kind {
         case .sheet:
@@ -43,7 +43,7 @@ extension NSViewController {
     /// Dismisses the most recently presented view controller above the receiver, or,
     /// with `toRoot`, everything the receiver presented, deepest first.
     ///
-    func dismissForTransition(toRoot: Bool, completion: () -> Void) {
+    func dismissForTransition(toRoot: Bool, completion: @MainActor () -> Void) {
         if toRoot {
             dismissPresentedViewControllersRecursively()
         } else {

@@ -1187,7 +1187,7 @@ final class CoordinatorTests: XCTestCase {
     func testCoordinatorValidatesUserInterfaceItems() {
         let coordinator = ValidationTestCoordinator(initialRoute: nil)
 
-        XCTAssertTrue(coordinator.responds(to: #selector(NSUserInterfaceValidations.validateUserInterfaceItem(_:))))
+        XCTAssertTrue(coordinator.responds(to: #selector((any NSUserInterfaceValidations).validateUserInterfaceItem(_:))))
 
         let knownActionItem = NSMenuItem(title: "Test", action: #selector(ValidationTestCoordinator.coordinatorTestAction(_:)), keyEquivalent: "")
         XCTAssertTrue(coordinator.validateUserInterfaceItem(knownActionItem))

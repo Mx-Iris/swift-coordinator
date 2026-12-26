@@ -1,6 +1,6 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
 
 public typealias ViewTransition<ViewController: NSViewController> = Transition<Void, ViewController>
 

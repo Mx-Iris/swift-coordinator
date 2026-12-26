@@ -1,6 +1,12 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
+// Only the restoration API mentions AppKit types; a public import that no public
+// declaration needs is a warning.
+#if StateRestoration
+public import AppKit
+#else
 import AppKit
+#endif
 
 ///
 /// An application-level coordinator managing multiple SceneCoordinators (windows).

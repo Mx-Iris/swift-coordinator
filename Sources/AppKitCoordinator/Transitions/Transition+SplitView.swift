@@ -1,6 +1,7 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
+import OSLog
 
 /// The role an `NSSplitViewItem` takes when inserted through a transition.
 public enum SplitViewItemKind {
@@ -114,7 +115,10 @@ extension Transition where ViewController: NSSplitViewController {
                     context.options.applyAnimationOverrides(to: animationContext)
                     splitViewItem.animator().isCollapsed = collapsed
                 }, completionHandler: {
-                    completion()
+                    // AppKit calls animation completion handlers on the main thread.
+                    MainActor.assumeIsolated {
+                        completion()
+                    }
                 })
             } else {
                 splitViewItem.isCollapsed = collapsed
