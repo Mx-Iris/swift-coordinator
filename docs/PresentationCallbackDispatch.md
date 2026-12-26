@@ -1,5 +1,7 @@
 # 呈现回调的派发修复
 
+> **名称说明**：本文写于 CocoaCoordinator 时期。模块 `CocoaCoordinator` 现为 `AppKitCoordinator`，`RxCocoaCoordinator` 现为 `RxCoordinator`，协调器树与呈现回调移到了 `CoordinatorSupport`；UIKit 端用同一套机制，`UIViewController` 的子类同样要自己声明 `PresentationObserving`。
+
 > 2026-07-25 初版；2026-11-30 改为纯 Swift 方案
 
 ## 摘要

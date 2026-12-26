@@ -1,5 +1,7 @@
 # 状态恢复与 NSDocument 集成方案
 
+> **名称说明**：本文写于 CocoaCoordinator 时期。模块 `CocoaCoordinator` 现为 `AppKitCoordinator`，`RxCocoaCoordinator` 现为 `RxCoordinator`，协调器树与呈现回调移到了 `CoordinatorSupport`；状态恢复的归档键名与恢复类名也随之改过，以源码为准。
+
 > 2026-07-26 · 设计方案，尚未实现
 
 ## 结论先行

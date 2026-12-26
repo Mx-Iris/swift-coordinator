@@ -1,5 +1,7 @@
 # CocoaCoordinator 架构审查与优化计划
 
+> **名称说明**：本文写于 CocoaCoordinator 时期。模块 `CocoaCoordinator` 现为 `AppKitCoordinator`，`RxCocoaCoordinator` 现为 `RxCoordinator`，协调器树与呈现回调移到了 `CoordinatorSupport`；文中的文件路径、类型名与弃用 API 是当时的，现状见 `CLAUDE.md`。
+
 > 日期：2026-06-11
 > 范围：`Sources/CocoaCoordinator`、`Sources/RxCocoaCoordinator`（约 1100 行）
 > 背景：本库移植自 iOS 的 [XCoordinator](https://github.com/QuickBirdEng/XCoordinator)，本文逐项审查移植后的死代码、正确性问题，并提出贴合 AppKit 设计习惯的架构优化方向。所有建议已确认采纳，按文末顺序实施。

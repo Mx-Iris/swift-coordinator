@@ -1,0 +1,166 @@
+# Migrating to swift-coordinator
+
+swift-coordinator 0.1.0 replaces two libraries:
+
+- **CocoaCoordinator** (AppKit). The architecture is the same. The deprecated API is gone, and the modules have new names. See [From CocoaCoordinator](#from-cocoacoordinator).
+- **XCoordinator** (UIKit). The code is adapted from the unreleased 3.0 of XCoordinator and uses the vocabulary of the AppKit side, so more names have changed, and some behavior. See [From XCoordinator](#from-xcoordinator).
+
+The library needs macOS 12, iOS 15, tvOS 15, Mac Catalyst 15 or visionOS 1, and Swift 6.4 (Xcode 27).
+
+## From CocoaCoordinator
+
+Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everything deprecated there does not exist here, and the warnings name the replacements. After that, only the first four rows of the table are left to do.
+
+| CocoaCoordinator | swift-coordinator |
+|---|---|
+| Package `CocoaCoordinator` | Package `swift-coordinator` |
+| `import CocoaCoordinator` | `import AppKitCoordinator`, or `import SwiftCoordinator` in code that only uses routes and routers |
+| `import RxCocoaCoordinator` | `import RxCoordinator` |
+| `parent` and `children` as `any Coordinating` | `CoordinatorNode` |
+| `contextTrigger(_:with:completion:)` | `trigger(_:with:completion:)` |
+| A router that implements `contextTrigger` | Implement `trigger(_:with:completion:)`. Its completion takes no argument |
+| `TransitionContext`, `ContextPresentationHandler` | No replacement. Use `PresentationHandler` |
+| `mode: .asSheet`, `.asModalWindow` | `mode: .sheet`, `.modalWindow` |
+| `mode: .asPopover(relativeToRect:ofView:preferredEdge:behavior:)` | `mode: .popover(relativeTo:of:preferredEdge:behavior:)` |
+| `mode: .animator(animator:)` | `mode: .animator(_:)` |
+| `NSViewController.PresentationMode` | `ViewPresentationMode` |
+| `NSViewController.present(onRoot:_:mode:options:completion:)`, `dismiss(toRoot:completion:)` | The `present`, `presentOnRoot`, `dismiss` and `dismissToRoot` transitions |
+| `.select(index:)`, `.remove(at:)` | `.selectItem(at:)`, `.removeItem(at:)` |
+| `.expand(itemAt:)`, `.collapse(itemAt:)` | `.expandItem(at:)`, `.collapseItem(at:)` |
+| `.route(on: coordinator, to: route)` | `.route(route, on: coordinator)` |
+| `Transition(presentables:) { windowController, viewController, options, completion in … completion?() }` | `Transition(presentables:) { context, completion in … completion() }` |
+| `Container` | Pass the `NSView` or `NSViewController` to `embed(_:in:)` or `transition(to:in:options:)` |
+| `TransitionPerformer` | `Coordinating` |
+| `registerParent(_:)`, `unregisterParent()` | `addChild(_:)`, `removeChild(_:)`, `removeFromParent()` |
+| `removeAllChild()`, `removeAllChild(with:)` | `removeAllChildren()`, `removeAllChildren(of:)` |
+| `identifer` | `identifier` |
+| `init(…initialTranstion:)` | `init(…initialTransition:)` |
+| `coordinator.rx.didCompleteTransition()` | `coordinator.rx.completedRoutes` |
+
+### What behaves differently
+
+- **A child is kept while a transition is about to show it.** Before, another route that finished in the meantime could remove it.
+- **Routes are not isolated to the main actor.** `Routable` requires only `Sendable`, so the `Equatable` and `Codable` conformances of a route work on any thread.
+- **Completion handlers are isolated to the main actor.** `PresentationHandler` is `@MainActor () -> Void`.
+- **Saved window state is not carried over.** With the `StateRestoration` trait, the names in the archive have changed. Windows saved by a version of your app built with CocoaCoordinator are not restored on the first launch after the update.
+
+## From XCoordinator
+
+The table refers to the unreleased 3.0 of XCoordinator. In 2.x some of the old names differ, for example `StrongRouter`, `WeakRouter` and `UnownedRouter`, which `any Router<Route>` with `weak` or `unowned` replaces.
+
+### Names
+
+| XCoordinator | swift-coordinator |
+|---|---|
+| `import XCoordinator` | `import UIKitCoordinator`, or `import SwiftCoordinator` in code that only uses routes and routers |
+| `import XCoordinatorRx` | `import RxCoordinator` |
+| `Route` (the protocol) | `Routable` |
+| `RouteType` | `Route` |
+| `TransitionType` | `Transition` |
+| `RootViewController` | `ViewController` in transitions, `Transition.ViewController` in coordinators |
+| `Coordinator` (the protocol) | `Coordinating` |
+| `BaseCoordinator<RouteType, TransitionType>` | `ViewCoordinator<Route, Transition>` |
+| `ViewCoordinator<RouteType>` | `ViewCoordinator<Route, BasicViewTransition>` |
+| `ViewTransition` | `BasicViewTransition` |
+| `any Presentable` as the parameter of a transition | `any ViewPresentable` |
+| `PresentationHandler` as `() -> Void` | `PresentationHandler` as `@MainActor () -> Void` |
+| `contextTrigger(_:with:completion:)` | `trigger(_:with:completion:)` |
+| `await router.trigger(route)` | `await router.triggerAndWait(route)` |
+| `viewController` and `router(for:)` in a router of your own | Remove them. A router has nothing to do with view controllers |
+| `Animation` | `ViewControllerAnimation`. Calls such as `animation: .default` stay the same |
+
+### Transitions and coordinators
+
+| XCoordinator | swift-coordinator |
+|---|---|
+| `extension Transition where RootViewController: …` | `extension Transition where ViewController: …` |
+| `Transition(presentables: [], animationInUse: nil) { rootViewController, options, completion in … completion?() }` | `Transition { context, completion in … completion() }`, with `context.viewController` and `context.options` |
+| `animationInUse:` | `animation:` |
+| `.select(index:)` | `.selectItem(at:)` |
+| `TabBarCoordinator(tabs:select:)` with an `Int` | `TabBarCoordinator(tabs:selectItemAt:)` |
+| `PageCoordinator(pages:…)` with the default `rootViewController` | Unchanged: the initializer that takes a `transitionStyle` creates the page view controller. The initializer that takes a `rootViewController` has no default for it any more |
+| `Container` | Pass the `UIView` or `UIViewController` to `embed(_:in:)` |
+| `chain(routes:)` | `.multiple(routes.map(prepareTransition))` |
+| `addChild(_:)`, `removeChild(_:)` with any presentable | Coordinators only |
+| `registerParent(_:)`, `childTransitionCompleted()` | Remove them. The coordinator tree sets the parent and removes children itself |
+| `TabBarAnimationDelegate` | Not public. Set your delegate as `TabBarCoordinator.delegate` |
+| `NavigationAnimationDelegate.setupPopGestureRecognizer(for:)`, `handleInteractivePopGestureRecognizer(_:)` and `gestureRecognizerShouldBegin(_:)` | Not available. Override `velocityThreshold` or `transitionProgressThreshold` to change when swiping back succeeds |
+
+### Animations
+
+| XCoordinator | swift-coordinator |
+|---|---|
+| `StaticTransitionAnimation(duration:performAnimation:)` | Unchanged |
+| `InteractiveTransitionAnimation(duration:transition:generateInteractionController:)` | `InteractiveTransitionAnimation(duration:performAnimation:makeInteractionController:)` |
+| `InteractiveTransitionAnimation(transitionAnimation:generateInteractionController:)` | `InteractiveTransitionAnimation(_:makeInteractionController:)` |
+| `InterruptibleTransitionAnimation(duration:generateAnimator:generateInteractionController:)` | `InterruptibleTransitionAnimation(duration:makeInterruptibleAnimator:makeInteractionController:)` |
+| `generateInteractionController()` | `makeInteractionController()` |
+| `generateInterruptibleAnimator(using:)` | `makeInterruptibleAnimator(using:)` |
+| Overriding `InteractiveTransitionAnimation.interactionController` | Not possible any more. Override `makeInteractionController()` |
+
+The parameter for the interaction controller is optional everywhere and defaults to a `UIPercentDrivenInteractiveTransition`. The closures run on the main actor.
+
+### What was not carried over
+
+| XCoordinator | Use instead |
+|---|---|
+| Deep links: `deepLink(_:_:)`, `DeepLink` | `.multiple` with one `.trigger(_:on:)` for each route, naming the router that handles it |
+| Peek: `RegisterPeek` | UIKit's `UIContextMenuInteraction`, triggering a route from its delegate |
+| `BasicCoordinator` and its typealiases | A subclass that overrides `prepareTransition(for:)`. For the initial route of `.presented`, override `presented(from:)` and trigger the route there |
+| The result builder, `prepare(for:)`, and components such as `Push`, `Pop` and `Present` | The factory methods: `.push(_:)`, `.pop()`, `.present(_:)`, … |
+| `Run` | `.perform { }`. For asynchronous work, a `Transition` closure that calls its completion when the work is done |
+| `Redirect` | `.route(_:on:)`. Unlike `Redirect`, it reports the route to the coordinator's `completeTransition(for:)` |
+| `XCoordinatorCombine`: `triggerPublisher(_:with:)`, `publishers` | `triggerAndWait(_:with:)`, or a `Future` around `trigger(_:with:completion:)` |
+| `router.rx.trigger(_:with:)` returning an `Observable` | `router.rx.trigger(_:)`, which is a `Binder`. To continue after the transition, use the completion of `trigger`, `triggerAndWait`, or `coordinator.rx.completedRoutes` |
+
+A deep link becomes, for example:
+
+```swift
+case .openArticle(let identifier):
+    return .multiple(
+        .trigger(.articles, on: self),
+        .trigger(.article(identifier), on: articlesCoordinator)
+    )
+```
+
+`.trigger(_:on:)` prepares its transition when its turn comes. `.route(_:on:)` prepares it at once, when the chain is created, so it cannot depend on what an earlier step does.
+
+### What behaves differently
+
+- **The initial route runs in the initializer.** XCoordinator postponed it until the app had a key window. Now it always runs before `init` returns, without animation, so:
+  - it cannot be a `present`, which needs a window. Trigger such a route after `setRoot(for:)`;
+  - whatever `prepareTransition(for:)` uses must be set up before `super.init`;
+  - `completeTransition(for:)` is called for it, which XCoordinator did not do.
+- **Children are added before a transition, not after it**, and are not removed while it runs. In `prepareTransition(for:)` they are not children yet; in the transition's closure they are.
+- **A transition completes even when UIKit refuses to present.** XCoordinator never called the completion then, and the rest of a `.multiple` chain did not run. Now a warning is logged and the chain goes on. `presented(from:)` is not called.
+- **`presented(from:)` is called again after a push and a present**, as in XCoordinator 2.x. It arrives before the transition's completion. If you worked around the missing call, remove the workaround.
+- **View controllers have to ask for `presented(from:)`.** Declare `PresentationObserving` on the view controller. Coordinators keep overriding the method.
+- **`embed` replaces what is embedded.** View controllers embedded in the same view before are removed. Pass `replacing: false` to keep them.
+- **An interactive transition reports its route.** `completeTransition(for:)` is called when it finishes, but not when it was cancelled. The `completion` given to `registerInteractiveTransition` is called in both cases.
+- **Outside a window, changes to a navigation stack or to pages are not animated.** UIKit would otherwise put them off until the view controller is in a window.
+- **`removeChild(_:)` compares identity.** XCoordinator compared view controllers, so it also removed other children with the same one. It no longer removes any other children that have left the screen; call `removeChildrenIfNeeded()` for that.
+- **Coordinators that share a navigation controller** share one `delegate`, too. The child stays until you call `removeFromParent()`.
+- **The velocity needed to swipe back** depends on the width of the navigation controller's view, not on the width of the screen.
+
+## `Transition<…>` inside a coordinator
+
+In a coordinator class, `Transition` is the class's generic parameter and hides the struct of the same name. This does not compile:
+
+```swift
+final class MapCoordinator: ViewCoordinator<MapRoute, Transition<MapViewController>> {
+    // error: cannot specialize non-generic type
+    override func prepareTransition(for route: MapRoute) -> Transition<MapViewController> { … }
+}
+```
+
+Use a typealias declared outside the class:
+
+```swift
+typealias MapTransition = Transition<MapViewController>
+
+final class MapCoordinator: ViewCoordinator<MapRoute, MapTransition> {
+    override func prepareTransition(for route: MapRoute) -> MapTransition { … }
+}
+```
+
+The library has typealiases for the common cases: `BasicViewTransition` on both platforms, `ViewTransition`, `SceneTransition`, `BasicSceneTransition` and `AppTransition` on AppKit, and `NavigationTransition`, `SplitTransition`, `TabBarTransition` and `PageTransition` on UIKit.
