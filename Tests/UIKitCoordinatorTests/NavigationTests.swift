@@ -646,6 +646,23 @@ struct InteractivePopGestureTests {
         #expect(dismissalAnimation.events == ["start", expectedOutcome, "cleanup"])
     }
 
+    @Test("a swipe that ends after its animation was started again leaves the new transition alone")
+    func endedSwipeLeavesAnotherTransitionAlone() {
+        let dismissalAnimation = RecordingTransitionAnimation()
+        let animation = ViewControllerAnimation(presentation: nil, dismissal: dismissalAnimation)
+        let fixture = Fixture(animation: animation)
+        #expect(fixture.handler.gestureRecognizerShouldBegin(fixture.gestureRecognizer))
+        fixture.send(.began, translation: 0)
+        // Another navigation controller's pop, which uses the same animation.
+        dismissalAnimation.start()
+
+        fixture.send(.changed, translation: 100)
+        fixture.send(.ended, translation: 240)
+
+        #expect(dismissalAnimation.events == ["start", "start"])
+        #expect(dismissalAnimation.interactionController != nil)
+    }
+
     @Test("in a right-to-left layout, swiping left pops")
     func rightToLeftLayoutIsMirrored() {
         let dismissalAnimation = RecordingTransitionAnimation()

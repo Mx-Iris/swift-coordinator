@@ -299,6 +299,29 @@ struct InteractiveTransitionTests {
         #expect(coordinator.hookRoutes.isEmpty)
     }
 
+    @Test("a cancelled transition performed on another view controller is noticed")
+    func cancelledTransitionOnAnotherViewControllerIsNotReported() {
+        let fixture = Fixture()
+        let coordinator = InteractiveTestCoordinator()
+        coordinator.transitionProvider = { _ in
+            // Shows nothing, like a pop.
+            let transition = BasicViewTransition(animation: fixture.animation) { _, completion in
+                fixture.container.makeTransition(showing: UIViewController(), animation: fixture.animation)
+                    .perform(on: fixture.container, with: .default, completion: completion)
+            }
+            return .perform(transition, on: fixture.container)
+        }
+        let gestureRecognizer = SimulatedGestureRecognizer()
+        coordinator.registerInteractiveTransition(for: .next, triggeredBy: gestureRecognizer, progress: { _ in 0 }, shouldFinish: { _ in false })
+
+        gestureRecognizer.send(.began)
+        gestureRecognizer.send(.ended)
+        fixture.container.finishTransition()
+
+        #expect(fixture.interactionEvents == ["cancel"])
+        #expect(coordinator.hookRoutes.isEmpty)
+    }
+
     @Test("a transition without an interactive animation is performed once and reported")
     func plainTransitionIsPerformed() {
         let coordinator = InteractiveTestCoordinator()

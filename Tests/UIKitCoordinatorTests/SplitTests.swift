@@ -134,18 +134,21 @@ struct SplitTests {
         #expect(coordinator.children.map(ObjectIdentifier.init) == [primaryCoordinator, secondCoordinator].map(ObjectIdentifier.init))
     }
 
-    @Test("show replaces what the primary column holds")
-    func showReplacesThePrimaryCoordinator() {
-        let firstCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
-        let secondCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
+    /// UIKit decides which of the two columns `show(_:sender:)` changes.
+    @Test("show replaces what the column it changes holds")
+    func showReplacesTheCoordinatorInTheColumn() {
+        let coordinators = (0 ..< 3).map { _ in NavigationCoordinator<TestRoute>(root: UIViewController()) }
         let coordinator = TestSplitCoordinator(style: .unspecified)
-        coordinator.performTransition(.set([firstCoordinator, UIViewController()]))
+        coordinator.performTransition(.set([coordinators[0], coordinators[1]]))
 
-        coordinator.performTransition(SplitTransition.show(secondCoordinator))
+        coordinator.performTransition(SplitTransition.show(coordinators[2]))
         coordinator.performTransition(.none())
 
-        #expect(coordinator.rootViewController.viewControllers.first === secondCoordinator.rootViewController)
-        #expect(coordinator.children.map(ObjectIdentifier.init) == [ObjectIdentifier(secondCoordinator)])
+        let viewControllers = coordinator.rootViewController.viewControllers
+        #expect(viewControllers.count == 2)
+        #expect(viewControllers.contains(coordinators[2].rootViewController))
+        let shownCoordinators = coordinators.filter { viewControllers.contains($0.rootViewController) }
+        #expect(coordinator.children.map(ObjectIdentifier.init) == shownCoordinators.map(ObjectIdentifier.init))
     }
 
     // MARK: Coordinator
