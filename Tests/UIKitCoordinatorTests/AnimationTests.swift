@@ -300,9 +300,10 @@ struct InteractiveTransitionTests {
         #expect(fixture.coordinator.hookRoutes == [.next])
     }
 
-    /// Real UIKit, no stand-ins: outside a window it neither animates a push nor presents.
+    /// Real UIKit, no stand-ins: outside a window it neither animates a push nor presents. The
+    /// push has ended when the gesture handler returns, a refused presentation shortly after.
     @Test("a transition that ends as soon as the gesture begins is reported once and leaves nothing to drive", arguments: ImmediateTransition.allCases)
-    func immediatelyEndedTransition(immediateTransition: ImmediateTransition) {
+    func immediatelyEndedTransition(immediateTransition: ImmediateTransition) async {
         let interactionController = RecordingInteractionController()
         var interactionEvents: [String] = []
         interactionController.onEvent = { interactionEvents.append($0) }
@@ -322,6 +323,7 @@ struct InteractiveTransitionTests {
         _ = coordinator.addCompletedRouteObserver { observedRoutes.append($0) }
 
         gestureRecognizer.send(.began)
+        await yieldToMainActor { completionCount == 1 }
         #expect(completionCount == 1)
         gestureRecognizer.send(.changed)
         gestureRecognizer.send(.ended)
@@ -332,6 +334,7 @@ struct InteractiveTransitionTests {
         #expect(observedRoutes == [.next])
 
         gestureRecognizer.send(.began)
+        await yieldToMainActor { completionCount == 2 }
         gestureRecognizer.send(.cancelled)
 
         #expect(interactionEvents.isEmpty)
