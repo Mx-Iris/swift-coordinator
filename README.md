@@ -1,107 +1,284 @@
-# CocoaCoordinator
+# swift-coordinator
 
-A lightweight Coordinator-pattern library for macOS (AppKit), originally derived from [XCoordinator](https://github.com/quickbirdstudios/XCoordinator) and redesigned around AppKit idioms: windows as first-class citizens, responder-chain integration, and native menu validation.
+A coordinator library for AppKit and UIKit: describe navigation as routes, and let coordinators turn them into window and view controller transitions.
 
-![alt text](Images/MVVM-C.png?raw=true)
+It is the successor of [CocoaCoordinator](https://github.com/Mx-Iris/CocoaCoordinator) on macOS, and adapted from [XCoordinator](https://github.com/quickbirdstudios/XCoordinator) on the UIKit platforms. Coming from either one, start with [Migrating to swift-coordinator](docs/MigratingToSwiftCoordinator.md).
 
-## Core Concepts
+## Requirements
 
-- **`Routable`** — a `Sendable` marker protocol your route enums conform to.
-- **`Presentable`** — base marker for anything a transition can show, refined into:
-  - **`ViewPresentable`** (`viewController: NSViewController`) — adopted by `NSViewController` and `ViewCoordinator`
-  - **`WindowPresentable`** (`windowController: NSWindowController`) — adopted by `NSWindowController` and `SceneCoordinator`
-- **`PresentationObserving`** — opt-in presentation callback `presented(from:)`; adopted by every coordinator and `RedirectionRouter`
-- **`Transition`** — a value wrapping one navigation step. Factories cover presentation (`present(_:mode:)` with `.sheet`, `.modalWindow`, `.popover(relativeTo:of:preferredEdge:)` or `.animator(_:)`; `beginSheet`/`endSheet`), window management (`show`, `close`, `center`, `cascade`, `addTabbedWindow`), alerts and file panels (`beginSheet`/`runModal` overloaded for `NSAlert` and `NSSavePanel`/`NSOpenPanel`), split/tab view composition (`set`, `toggleSidebar`, `collapseItem`/`expandItem`, `selectItem`, `insert`/`removeItem`), container embedding (`embed`, `transition(to:in:)` into an `NSView` or an `NSViewController`, `removeEmbedded`), and combinators (`multiple`, `route`, `trigger`).
-- **Coordinators** — `ViewCoordinator` (view flow), `SceneCoordinator` (window flow), `AppCoordinator` (multi-window application root). All inherit `NSResponder`, insert themselves into the responder chain, and implement `NSUserInterfaceValidations` so menu items and toolbar items validate against coordinator actions.
+- macOS 12, iOS 15, tvOS 15, Mac Catalyst 15 or visionOS 1
+- Swift 6.4 (Xcode 27)
 
-## Usage
+## Installation
+
+The first release is 0.1.0. Minor releases before 1.0 can contain breaking changes, so stay on one:
 
 ```swift
-enum HomeRoute: Routable {
-    case overview
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.1.0"))
+```
+
+To use a version that is not released yet, depend on `branch: "main"` instead.
+
+| Product | Use it in |
+|---|---|
+| `AppKitCoordinator` | macOS apps |
+| `UIKitCoordinator` | iOS, tvOS, visionOS and Mac Catalyst apps |
+| `SwiftCoordinator` | View models and other code shared between platforms. Contains routes and routers, and imports neither AppKit nor UIKit |
+| `RxCoordinator` | Apps that use RxSwift, in addition to a platform product |
+
+Both platform modules re-export `SwiftCoordinator`, so an app needs one import. On the other platform they compile to an empty module: a target built for both can depend on both, with or without a platform condition.
+
+## Getting started
+
+A route is a value, usually an enum case. A coordinator turns each route into a transition. Everything else holds a router and triggers routes on it.
+
+### AppKit
+
+```swift
+import AppKit
+import AppKitCoordinator
+
+enum LibraryRoute: Routable {
+    case list
     case settings
+    case closeSettings
 }
 
-final class HomeCoordinator: SceneCoordinator<HomeRoute, BasicSceneTransition> {
+final class LibraryCoordinator: SceneCoordinator<LibraryRoute, BasicSceneTransition> {
     init() {
-        super.init(windowController: HomeWindowController(), initialRoute: .overview)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: true
+        )
+        super.init(windowController: NSWindowController(window: window), initialRoute: .list)
     }
 
-    override func prepareTransition(for route: HomeRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: LibraryRoute) -> BasicSceneTransition {
         switch route {
-        case .overview:
-            return .multiple(.show(), .set([overviewViewController]))
+        case .list:
+            let listViewController = LibraryViewController()
+            listViewController.router = self
+            return .show(listViewController)
         case .settings:
-            return .beginSheet(SettingsCoordinator(), onEnd: { response in
-                // handle NSApplication.ModalResponse
-            })
+            let settingsViewController = SettingsViewController()
+            settingsViewController.router = self
+            return .present(settingsViewController, mode: .sheet)
+        case .closeSettings:
+            return .dismiss()
+        }
+    }
+}
+
+final class LibraryViewController: NSViewController {
+    weak var router: (any Router<LibraryRoute>)?
+
+    override func loadView() {
+        view = NSButton(title: "Settings…", target: self, action: #selector(openSettings))
+    }
+
+    @objc private func openSettings() {
+        router?.trigger(.settings)
+    }
+}
+
+final class SettingsViewController: NSViewController {
+    weak var router: (any Router<LibraryRoute>)?
+
+    override func loadView() {
+        view = NSButton(title: "Done", target: self, action: #selector(finish))
+    }
+
+    @objc private func finish() {
+        router?.trigger(.closeSettings)
+    }
+}
+```
+
+Create the coordinator in the application delegate and keep it there:
+
+```swift
+let libraryCoordinator = LibraryCoordinator()
+```
+
+### UIKit
+
+```swift
+import UIKit
+import UIKitCoordinator
+
+enum LibraryRoute: Routable {
+    case list
+    case detail(title: String)
+    case settings
+    case closeSettings
+}
+
+final class LibraryCoordinator: NavigationCoordinator<LibraryRoute> {
+    init() {
+        super.init(initialRoute: .list)
+    }
+
+    override func prepareTransition(for route: LibraryRoute) -> NavigationTransition {
+        switch route {
+        case .list:
+            let listViewController = LibraryViewController()
+            listViewController.router = self
+            return .set([listViewController])
+        case .detail(let title):
+            let detailViewController = UIViewController()
+            detailViewController.title = title
+            return .push(detailViewController)
+        case .settings:
+            let settingsViewController = SettingsViewController()
+            settingsViewController.router = self
+            return .present(UINavigationController(rootViewController: settingsViewController))
+        case .closeSettings:
+            return .dismiss()
+        }
+    }
+}
+
+final class LibraryViewController: UIViewController {
+    weak var router: (any Router<LibraryRoute>)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Settings", primaryAction: UIAction { [weak self] _ in
+            self?.router?.trigger(.settings)
+        })
+    }
+}
+
+final class SettingsViewController: UIViewController {
+    weak var router: (any Router<LibraryRoute>)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
+            self?.router?.trigger(.closeSettings)
+        })
+    }
+}
+```
+
+Create the coordinator in the scene delegate, keep it there, and make it the root of the window:
+
+```swift
+let libraryCoordinator = LibraryCoordinator()
+libraryCoordinator.setRoot(for: window)
+```
+
+### View models
+
+A view model needs only `SwiftCoordinator`. It holds `any Router<Route>` and does not know which coordinator, or which platform, is behind it:
+
+```swift
+import SwiftCoordinator
+
+@MainActor
+final class LibraryViewModel {
+    private weak var router: (any Router<LibraryRoute>)?
+
+    init(router: any Router<LibraryRoute>) {
+        self.router = router
+    }
+
+    func select(_ title: String) {
+        router?.trigger(.detail(title: title))
+    }
+}
+```
+
+![In MVVM-C, the view model triggers routes on the coordinator, and the coordinator navigates between views](Images/MVVM-C.png)
+
+Hold the router weakly. A coordinator owns the view controllers it shows, directly or through a container, so a strong reference back from one of them, or from its view model, is a cycle.
+
+A router has one requirement, which makes a test double short:
+
+```swift
+@MainActor
+final class RecordingRouter: Router {
+    private(set) var triggeredRoutes: [LibraryRoute] = []
+
+    func trigger(_ route: LibraryRoute, with options: TransitionOptions, completion: PresentationHandler?) {
+        triggeredRoutes.append(route)
+        completion?()
+    }
+}
+```
+
+Before macOS 13 and iOS 16, Swift cannot use `any Router<LibraryRoute>` as a generic argument, for example as the element of an array. Properties and parameters of that type work on every supported system.
+
+## Triggering routes
+
+```swift
+router.trigger(.settings)
+router.trigger(.settings, with: TransitionOptions(animated: false))
+router.trigger(.settings) { /* the transition has finished */ }
+await router.triggerAndWait(.settings)
+```
+
+To follow what a coordinator does from outside, iterate the routes it finishes:
+
+```swift
+for await route in libraryCoordinator.completedRoutes() {
+    analytics.record(route)
+}
+```
+
+Inside a coordinator, override `completeTransition(for:)`. It does nothing by default, and `completedRoutes()` reports a route whether or not the override calls `super`.
+
+## Transitions
+
+These are available on both platforms:
+
+| Transition | Does |
+|---|---|
+| `.present(_:…)`, `.presentOnRoot(_:…)`, `.dismiss()`, `.dismissToRoot()` | Present and dismiss view controllers and view coordinators |
+| `.embed(_:in:)` | Embeds a view controller in a view or in another view controller |
+| `.multiple(_:)` | Performs transitions one after another, each once the previous one has completed |
+| `.perform { }` | Runs code between two steps of `.multiple` |
+| `.route(_:on:)`, `.trigger(_:on:)` | Hands over to another coordinator, or to any router |
+| `.none()` | Does nothing |
+
+A transition not in the library is a closure. It receives a context, with the coordinator's view controller and the options, and a completion. It must call the completion exactly once on every path, early returns included, and after any animation has ended:
+
+```swift
+extension Transition where ViewController: UINavigationController {
+    static func scrollToTop() -> Self {
+        Self { context, completion in
+            let scrollView = context.viewController.topViewController?.viewIfLoaded as? UIScrollView
+            scrollView?.setContentOffset(.zero, animated: false)
+            completion()
         }
     }
 }
 ```
 
-Callers hold `any Router<HomeRoute>` and trigger routes without knowing the concrete coordinator:
+On AppKit the closure is the same, `presentables:` has no default value, and the context also has a `windowController`. Both controllers are optional there. `context.viewController` falls back to the window controller's content view controller when it is read, so a later step of `.multiple` sees what an earlier one installed.
 
-```swift
-let router: any Router<HomeRoute> = homeCoordinator
-router.trigger(.settings)
-```
+A custom transition that shows something passes it as `presentables:` and calls `presentable.notifyPresented(from:)` once it is shown.
 
-From async code, `triggerAndWait` returns once the transition has finished, animations included:
+### What the library guarantees
 
-```swift
-await router.triggerAndWait(.settings)
-```
-
-A custom router implements `trigger(_:with:completion:)`. Routers written against the older `contextTrigger(_:with:completion:)` requirement keep working; the compiler warns at their conformance and names the method to implement instead.
-
-To follow the routes a coordinator finishes from outside it, iterate `completedRoutes()`:
-
-```swift
-for await route in homeCoordinator.completedRoutes() {
-    analytics.record(route)
-}
-```
-
-### Lifecycle guarantees
-
-- Every transition completion fires exactly once on every path; violations are caught by an internal guard (assertion in DEBUG).
-- Child coordinators contained in a transition's presentables are added automatically and pruned automatically once their views/windows leave the screen. Routing to a coordinator that conforms to `Presentable` includes that coordinator in the routed transition automatically.
-- Whether a coordinator may be pruned is its own `isRemovableFromParent`. Override it to keep a coordinator whose content is off screen on purpose, such as a window hidden for reuse; the override must not load views or windows.
-- A `SceneCoordinator` detaches itself as soon as its window closes, rather than waiting for the next transition to notice — unless its `isRemovableFromParent` says otherwise. Override `rootWindowWillClose()` to opt out entirely.
-- `completeTransition(for:)` is a hook that does nothing by default; overrides do not need to call `super`. `completedRoutes()` and the Rx `rx.completedRoutes` stream report every finished route either way.
-- The coordinator tree belongs to the `CoordinatorNode` base class, so `Coordinating` can only be adopted by subclasses of the library's coordinators.
-- `TransitionOptions(animated:duration:timingFunction:)` is honored wherever AppKit hands over control of the animation. Sheet, popover and modal presentation animations cannot be retimed and ignore it.
-- Popovers are tracked per window: opening one replaces that window's popover and leaves other windows' alone. `.closePopoverInContextWindow()` closes the context window's popover only; `.closePopover()` closes all of them.
-
-### Choosing a sheet or a modal
-
-Several transitions show something modally. They differ in what owns the presentation, and each is closed by its own counterpart:
-
-| To show | Use | Close with | Completion fires |
-|---|---|---|---|
-| A view controller as a sheet, tracked as an AppKit presentation | `.present(viewController, mode: .sheet)` | `.dismiss()` | immediately |
-| A view controller in its own sheet window, with a modal response | `.beginSheet(viewPresentable, onEnd:)` | `.endSheet(response:)` | immediately; `onEnd` on dismissal |
-| A window controller as a sheet | `.beginSheet(windowPresentable, onEnd:)` | `.endSheet(response:)` or `.endSheet(windowPresentable)` | immediately; `onEnd` on dismissal |
-| A view controller in a non-blocking modal window | `.present(viewController, mode: .modalWindow)` or `.beginModal(_:)` | `.dismiss()` / `.endModal()` | immediately |
-| Anything that must be answered before the flow continues | `.runModal(_:onEnd:)` | `.stopModal()`, `.stopModal(withCode:)` or `.abortModal()` | after the modal loop ends |
-| A question about one window / about the whole app | `.beginSheet(alert, onEnd:)` / `.runModal(alert, onEnd:)` | the alert's buttons | immediately / after the answer |
-
-`.present(…, mode: .modalWindow)` belongs to the view controller that presents it; `.beginModal(_:)` is an application-wide session that needs no context, so it also works on `AppTransition`.
+- **A completion is called exactly once.** A transition closure that drops its completion or calls it twice is reported: with an assertion in debug builds, with a fault in the log otherwise. On AppKit, keep a coordinator alive until its transitions have finished: `trigger` drops the caller's completion when the coordinator is released first.
+- **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when a navigation controller has shown another view controller.
+- **You decide what stays.** A child is removed only when its `isRemovableFromParent` is `true`. Override it to keep a coordinator whose content is off screen on purpose, such as a window hidden for reuse. The override must not load a view or a window.
+- **The initial route runs in the initializer**, before it returns. A subclass must set up everything `prepareTransition(for:)` uses before it calls `super.init`.
 
 ### Presentation callbacks
 
-A presentable that adopts `PresentationObserving` is notified when a transition shows it, along with the context it was shown in:
+A view controller or window controller that wants to know when a transition shows it adopts `PresentationObserving`. Coordinators and `RedirectionRouter` already do, so their subclasses override the method:
 
 ```swift
-// NSViewController / NSWindowController subclasses — declare the conformance
-final class DetailViewController: NSViewController, PresentationObserving {
+final class DetailViewController: UIViewController, PresentationObserving {
     func presented(from presentable: (any Presentable)?) {
         startObserving()
     }
 }
 
-// Coordinators and RedirectionRouter — with `override`
 final class DetailCoordinator: ViewCoordinator<DetailRoute, BasicViewTransition> {
     override func presented(from presentable: (any Presentable)?) {
         startObserving()
@@ -109,101 +286,210 @@ final class DetailCoordinator: ViewCoordinator<DetailRoute, BasicViewTransition>
 }
 ```
 
-Same signature on both sides. Coordinators already conform on their base class, so you override; view and window controllers adopt `Presentable` in a library extension, so a subclass opts in by declaring `PresentationObserving` itself. **The conformance is the opt-in:** a `presented(from:)` written without it compiles and is never called. If subclasses of your own base class should override the hook, implement it in the class body — a method declared in an extension cannot be overridden. Generic view controllers work the same way.
+A `presented(from:)` in a view controller that does not declare the conformance compiles and is never called.
 
-Custom transitions built with `Transition(presentables:perform:)` deliver the callback by calling `presentable.notifyPresented(from:)`.
+## AppKit
 
-### Custom transitions
+| Coordinator | Manages |
+|---|---|
+| `AppCoordinator` | The application and its windows |
+| `SceneCoordinator` | One window, through its window controller |
+| `ViewCoordinator` | A view controller inside a window |
 
-A transition is a closure over a `Transition.Context` — the performing coordinator's window controller and view controller, and the options the route was triggered with — and a completion that must be called exactly once on every path, early returns included:
+Coordinators are part of the responder chain, so a menu or toolbar item can target an action a coordinator implements. By default such an item is enabled whenever the coordinator responds to its action; override `validateUserInterfaceItem(_:)` to decide per item.
+
+Besides the shared transitions there are transitions for windows (`show`, `close`, `center`, `cascade(from:)`, `addTabbedWindow`, …), split view controllers (`set(sidebar:content:inspector:)`, `toggleSidebar`, `collapseItem(at:)`, …), tab view controllers (`set`, `selectItem(at:)`, `insert(_:at:)`, …) and popovers. `.transition(to:in:options:)` replaces embedded content with an animation.
+
+`present` takes a mode: `.sheet`, `.modalWindow`, `.popover(relativeTo:of:preferredEdge:)` or `.animator(_:)`.
+
+The `duration` and `timingFunction` of `TransitionOptions` apply where AppKit hands over control of the animation: split view items, sidebars, inspectors and `.transition(to:in:options:)`. Sheets, popovers and modal windows always use the system's animation.
+
+### Choosing a sheet or a modal
+
+| To show | Use | Close with | Completes |
+|---|---|---|---|
+| A view controller as a sheet, tracked as an AppKit presentation | `.present(viewController, mode: .sheet)` | `.dismiss()` | immediately |
+| A view controller in its own sheet window, with a modal response | `.beginSheet(viewPresentable, onEnd:)` | `.endSheet(response:)` | immediately; `onEnd` on dismissal |
+| A window controller as a sheet | `.beginSheet(windowPresentable, onEnd:)` | `.endSheet(response:)` or `.endSheet(windowPresentable)` | immediately; `onEnd` on dismissal |
+| A view controller in a non-blocking modal window | `.present(viewController, mode: .modalWindow)` or `.beginModal(_:)` | `.dismiss()` or `.endModal()`, respectively | immediately |
+| Anything that must be answered before the flow continues | `.runModal(_:onEnd:)` | `.stopModal()`, `.stopModal(withCode:)` or `.abortModal()` | after the modal loop ends |
+| A question about one window | `.beginSheet(alert, onEnd:)` | the alert's buttons | immediately; `onEnd` on dismissal |
+| A question about the whole app | `.runModal(alert, onEnd:)` | the alert's buttons | after the answer |
+
+The `alert` overloads also take an `NSSavePanel` or `NSOpenPanel`. `.present(…, mode: .modalWindow)` belongs to the view controller that presents it. `.beginModal(_:)` is an application-wide session that needs no context, so it also works in an `AppCoordinator`.
+
+`.popover(…)`, unlike `present` with the popover mode, needs no context either. It keeps one popover per window: a new one replaces that window's and leaves the others alone. `.closePopoverInContextWindow()` closes the one in the coordinator's window, `.closePopover()` closes all of them.
+
+### State restoration
+
+The windows of `SceneCoordinator`s can come back after a relaunch, content included, through AppKit's window restoration. This is behind the `StateRestoration` package trait, which is off by default and adds a dependency on [FrameworkToolbox](https://github.com/Mx-Iris/FrameworkToolbox):
 
 ```swift
-extension Transition where WindowController: NSWindowController {
-    static func zoom() -> Self {
-        Self(presentables: []) { context, completion in
-            context.windowController?.window?.zoom(nil)
-            completion()
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.1.0"), traits: ["StateRestoration"])
+```
+
+Give the scene a `restorationIdentifier`, make its route `Codable`, and tell it which route rebuilds its current content. That is the route that leads to the current state, not necessarily the last one triggered:
+
+```swift
+enum DocumentRoute: Routable, Codable {
+    case list
+    case detail(itemIdentifier: UUID)
+}
+
+final class DocumentSceneCoordinator: SceneCoordinator<DocumentRoute, BasicSceneTransition> {
+    private var selectedItemIdentifier: UUID?
+
+    override var restorationRoute: DocumentRoute? {
+        selectedItemIdentifier.map { .detail(itemIdentifier: $0) } ?? .list
+    }
+}
+
+let scene = DocumentSceneCoordinator(windowController: DocumentWindowController(), initialRoute: .list)
+scene.restorationIdentifier = "Document"
+```
+
+Register how to rebuild the scene no later than `applicationWillFinishLaunching(_:)`, because AppKit restores windows right after it:
+
+```swift
+func applicationWillFinishLaunching(_ notification: Notification) {
+    appCoordinator.registerSceneRestoration("Document", routeType: DocumentRoute.self) { restoredRoute in
+        DocumentSceneCoordinator(windowController: DocumentWindowController(), initialRoute: restoredRoute ?? .list)
+    }
+}
+```
+
+The closure receives the saved route, or `nil` when none was saved or it no longer decodes.
+
+- Set `restorationIdentifier` before anything key-value observes the window controller. Otherwise the window is restored, but not its route, and a fault is logged.
+- Setting it loads the window and becomes the window's `identifier`.
+- A transition marks the saved state as out of date. When something else changes what `restorationRoute` returns, call `rootWindowController.invalidateRestorableState()`.
+- Force-quitting discards the saved state, so test with ⌘Q.
+- Document windows are restored by `NSDocumentController` and are not covered.
+
+## UIKit
+
+| Root view controller | Coordinator | Its own transitions |
+|---|---|---|
+| `UINavigationController` | `NavigationCoordinator` | `push`, `pop`, `pop(to:)`, `popToRoot`, `set` |
+| `UISplitViewController` | `SplitCoordinator` | `set(_:for:)`, `show(_:)` and `hide(_:)` for a column, `set` |
+| `UITabBarController` | `TabBarCoordinator` | `set`, `select(_:)`, `selectItem(at:)` |
+| `UIPageViewController` | `PageCoordinator` | `set(_:_:direction:)` |
+| Any other | `ViewCoordinator<Route, BasicViewTransition>` | |
+
+`.show(_:)` and `.showDetail(_:)` show a view controller the way the surrounding container does, and present it when there is none.
+
+Transitions complete when their animation has ended. Only the split view controller's complete at once, because UIKit does not report their end. `duration` and `timingFunction` in `TransitionOptions` have no effect on UIKit.
+
+### Presenting needs a window
+
+UIKit refuses to present from a view controller that is not in a window, or that is already presenting. The library then logs a warning and completes the transition without calling `presented(from:)`, so the next step of `.multiple` still runs.
+
+An initial route therefore cannot present: it runs before the coordinator's view controller is in a window. Trigger such a route after `setRoot(for:)`, once the window is visible.
+
+Changes to a navigation stack or to the pages of a page view controller work outside a window, but without animation.
+
+### Dismissing by swipe
+
+When the user swipes a sheet away, no transition takes place. The coordinator shown in it stays a child until the next transition completes.
+
+### Your own delegates
+
+A `NavigationCoordinator` and a `TabBarCoordinator` are backed by the delegate of their root view controller. Do not replace that delegate. Set yours on the coordinator, which references it weakly and forwards the calls. Animations your delegate provides are used where no transition has set one:
+
+```swift
+libraryCoordinator.delegate = self
+```
+
+### Sharing a navigation controller
+
+A child flow can continue on its parent's stack: create its `NavigationCoordinator` with the parent's `rootViewController`. The two then share one `delegate`. Because the navigation controller stays on screen, it does not show when the child's flow is over, so the child has to say so:
+
+```swift
+childCoordinator.removeFromParent()
+```
+
+### Custom animations
+
+The transitions of navigation and tab bar controllers, and those that present and dismiss, take a `ViewControllerAnimation`: one animation for showing, one for taking away again.
+
+```swift
+extension ViewControllerAnimation {
+    static let fade = ViewControllerAnimation(presentation: makeFade(), dismissal: makeFade())
+
+    private static func makeFade() -> InteractiveTransitionAnimation {
+        InteractiveTransitionAnimation(duration: 0.3) { context in
+            guard let destinationViewController = context.viewController(forKey: .to),
+                  let destinationView = context.view(forKey: .to)
+            else {
+                context.completeTransition(false)
+                return
+            }
+            destinationView.frame = context.finalFrame(for: destinationViewController)
+            destinationView.alpha = 0
+            context.containerView.addSubview(destinationView)
+            UIView.animate(withDuration: 0.3) {
+                destinationView.alpha = 1
+            } completion: { _ in
+                context.completeTransition(!context.transitionWasCancelled)
+            }
         }
     }
 }
 ```
 
-`context.viewController` falls back to the window controller's content view controller when it is read, so a later step of a `.multiple` chain targets what an earlier step installed. The four-argument closure of earlier versions still compiles, with a deprecation warning.
-
-> **Upgrading:** earlier versions never delivered this callback to subclasses, so any `presented(from:)` you wrote was dead code. Coordinator subclasses get a compile error asking for `override`, after which the method starts running. View and window controller subclasses need `PresentationObserving` added to start receiving it. Both are worth reviewing for side effects that had never run. Code that called `presented(from:)` on an `any Presentable` should call `notifyPresented(from:)` instead. See `docs/PresentationCallbackDispatch.md`.
-
-## State Restoration
-
-Windows driven by a `SceneCoordinator` can come back after a relaunch through AppKit's window restoration, content included. The feature is behind the `StateRestoration` package trait, off by default: without it the library compiles exactly as before and does not depend on [FrameworkToolbox](https://github.com/Mx-Iris/FrameworkToolbox).
-
-Enable the trait on the dependency (in Xcode 26.4 or later, in the Package Dependencies view):
-
 ```swift
-.package(url: "https://github.com/Mx-Iris/CocoaCoordinator", from: "<version>", traits: ["StateRestoration"])
+return .push(detailViewController, animation: .fade)
 ```
 
-Give the scene a `restorationIdentifier` and tell it which route rebuilds its current content. Routes are commands, so return the route that leads to the current state, not the last one that ran:
+- **Keep the animation alive** for as long as what it shows is on screen, here with a static property. UIKit references it weakly, and without it the view controller goes away with UIKit's own animation.
+- `animation: nil`, the default, keeps the animation set before. `animation: .default` goes back to UIKit's.
+- On visionOS, UIKit has no custom animations between tabs, and the animation is ignored there.
+
+| Class | For |
+|---|---|
+| `InteractiveTransitionAnimation` | Animations made with `UIView.animate`. A gesture can drive them |
+| `InterruptibleTransitionAnimation` | Animations made with a `UIViewPropertyAnimator`. They can also be paused and reversed while running |
+| `StaticTransitionAnimation` | Animation code that a gesture cannot drive |
+
+Swiping back from a view controller that was pushed with an animation uses its dismissal animation. UIKit has no public API for this. Once a custom animation is in use, the library takes over the pop gestures, for which it looks up an action of UIKit's by name. If a later system renames that action, swiping back no longer uses the custom animation.
+
+### Interactive transitions
+
+A gesture can trigger a route and drive its transition:
 
 ```swift
-enum LibraryRoute: Routable, Codable {
-    case list
-    case detail(itemID: UUID)
-    case showSettingsSheet
-}
-
-final class LibrarySceneCoordinator: SceneCoordinator<LibraryRoute, BasicSceneTransition> {
-    private var selectedItemID: UUID?
-
-    override var restorationRoute: LibraryRoute? {
-        selectedItemID.map { .detail(itemID: $0) } ?? .list
+libraryCoordinator.registerInteractiveTransition(
+    for: .detail(title: "Swift"),
+    triggeredBy: panGestureRecognizer,
+    progress: { recognizer in
+        guard let view = recognizer.view else { return 0 }
+        return min(max(-recognizer.translation(in: view).x / view.bounds.width, 0), 1)
+    },
+    shouldFinish: { recognizer in
+        recognizer.velocity(in: recognizer.view).x < 0
     }
-}
-
-let scene = LibrarySceneCoordinator(windowController: LibraryWindowController(), initialRoute: .list)
-scene.restorationIdentifier = "Library"
+)
 ```
 
-Register how to rebuild the scene on the app coordinator, no later than `applicationWillFinishLaunching(_:)` — AppKit restores windows right after it:
+The route's transition must be created with an interactive animation, as in `.push(detailViewController, animation: .fade)`. The route is reported as completed unless the gesture cancels it. A closure that uses the coordinator must capture it weakly.
 
-```swift
-func applicationWillFinishLaunching(_ notification: Notification) {
-    appCoordinator.registerSceneRestoration("Library", routeType: LibraryRoute.self) { restoredRoute in
-        LibrarySceneCoordinator(windowController: LibraryWindowController(), initialRoute: restoredRoute ?? .list)
-    }
-}
-```
+## RxSwift
 
-On relaunch the closure receives the saved route (or `nil` when none was saved or it no longer decodes), the scene is added as a child of the app coordinator, and AppKit restores the window's frame and tabs around it.
-
-- **No base class, no forwarding.** AppKit asks only the window controller for its state, so the library swaps the window controller instance's class at run time to add the route. Your own `encodeRestorableState(with:)` override keeps running.
-- **Set `restorationIdentifier` before key-value observing the window controller.** An instance that already carries a KVO subclass cannot take the swap; its window is still restored, but not its route (a fault is logged).
-- **Saving happens when the state is invalidated.** The scene invalidates it after every transition; if something outside the routes changes what `restorationRoute` returns, call `rootWindowController.invalidateRestorableState()`.
-- Setting `restorationIdentifier` loads the root window and becomes the window's `identifier`.
-- Force-quitting discards the saved state; test with ⌘Q. Document-based windows are restored by `NSDocumentController` and are not covered.
-
-## Reactive Extensions
-
-The `RxCocoaCoordinator` target provides RxSwift bindings:
+`RxCoordinator` offers the same bindings on both platforms:
 
 ```swift
 viewModel.route.bind(to: router.rx.trigger())
 cancelButton.rx.tap.bind(to: router.rx.trigger(.cancel))
-coordinator.rx.completedRoutes.subscribe(onNext: { route in ... })
+coordinator.rx.completedRoutes.subscribe(onNext: { route in … })
 ```
 
-`rx.trigger()` returns a `Binder`: like RxCocoa's other UI bindings it triggers synchronously when the event arrives on the main thread, and hops to the main queue otherwise. A concrete coordinator's `rx` offers the same `trigger` binders as a router's.
-
-## Requirements
-
-- macOS 11+
-- Swift 6.1+ (the package manifest uses package traits; the library itself builds in the Swift 5 language mode)
-- With `StateRestoration` off, Swift 6.2+ does not fetch FrameworkToolbox at all; Swift 6.1 fetches it but does not build it
+`rx.trigger()` returns a `Binder`. It triggers at once when the event arrives on the main thread, and on the main queue otherwise.
 
 ## Acknowledgments
 
-- [XCoordinator](https://github.com/quickbirdstudios/XCoordinator)
-- [ModernCoordinator](https://github.com/phamdinhduc795397/ModernCoordinator) by Duc Pham, phamdinhduc795397@gmail.com
+- [XCoordinator](https://github.com/quickbirdstudios/XCoordinator) by QuickBird Studios, which the UIKit side is adapted from and the design goes back to
+- [ModernCoordinator](https://github.com/phamdinhduc795397/ModernCoordinator) by Duc Pham
 
 ## License
 
-CocoaCoordinator is available under the MIT license. See the LICENSE file for more info.
+swift-coordinator is available under the MIT license. See [LICENSE](LICENSE).

@@ -1,5 +1,7 @@
 # AppKit 语义修正：移植走样的四处
 
+> **名称说明**：本文写于 CocoaCoordinator 时期。模块 `CocoaCoordinator` 现为 `AppKitCoordinator`，`RxCocoaCoordinator` 现为 `RxCoordinator`，协调器树与呈现回调移到了 `CoordinatorSupport`；`PresentationMode` 现为 `ViewPresentationMode`，`registerParent` 与 `unregisterParent` 已删除，父节点由 `CoordinatorNode` 自己维护。
+
 > 2026-07-26
 
 ## 摘要
