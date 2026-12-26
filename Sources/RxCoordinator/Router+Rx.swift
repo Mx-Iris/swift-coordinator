@@ -2,6 +2,7 @@ import RxSwift
 import RxCocoa
 import SwiftCoordinator
 import AppKitCoordinator
+import UIKitCoordinator
 import Foundation
 
 @MainActor
@@ -70,53 +71,66 @@ extension ReactiveRouter {
     }
 }
 
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
-
+///
+/// The reactive extensions of a coordinator, the same on both platforms: the router's
+/// `trigger` binders, and the routes the coordinator finishes.
+///
 @MainActor
-public struct ReactiveCoordinator<Route: Routable, Transition: TransitionProtocol> {
-    public let base: Coordinator<Route, Transition>
+public struct ReactiveCoordinator<Route: Routable> {
+    // MARK: Stored Properties
 
-    public init(_ base: Coordinator<Route, Transition>) {
-        self.base = base
+    /// The coordinator as a router, which knows its route type.
+    private let router: any Router<Route>
+
+    /// The same coordinator as a node of the coordinator tree, which reports its
+    /// finished routes.
+    private let node: CoordinatorNode
+
+    // MARK: Initialization
+
+    public init<ConcreteCoordinator: CoordinatorNode & Router>(_ base: ConcreteCoordinator) where ConcreteCoordinator.Route == Route {
+        self.router = base
+        self.node = base
     }
 }
+
+// Both entry points are class extensions on purpose. Coordinators are `NSObject`s, which
+// RxSwift gives an `rx` of its own through a protocol extension, and `Router` has one above.
+// A member of the class itself always takes precedence over both.
+
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
 extension Coordinator {
     /// Use this to access the reactive extensions of coordinators. It also offers the
     /// router's `trigger` binders, which a coordinator's `rx` would otherwise hide.
-    public var rx: ReactiveCoordinator<Route, Transition> {
+    public var rx: ReactiveCoordinator<Route> {
         ReactiveCoordinator(self)
     }
 }
 
-// Only its address is used, as the association key; it is never read or written.
-nonisolated(unsafe) private var completedRouteRelayAssociationKey: UInt8 = 0
+#elseif canImport(UIKit)
 
-extension Coordinator {
-    /// One relay per coordinator, fed by its completed-route observers, which no
-    /// override of `completeTransition(for:)` can bypass.
-    fileprivate var completedRouteRelay: PublishRelay<Route> {
-        if let relay = objc_getAssociatedObject(self, &completedRouteRelayAssociationKey) as? PublishRelay<Route> {
-            return relay
-        }
-        let relay = PublishRelay<Route>()
-        _ = addCompletedRouteObserver { relay.accept($0) }
-        objc_setAssociatedObject(self, &completedRouteRelayAssociationKey, relay, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        return relay
+extension ViewCoordinator {
+    /// Use this to access the reactive extensions of coordinators. It also offers the
+    /// router's `trigger` binders, which a coordinator's `rx` would otherwise hide.
+    public var rx: ReactiveCoordinator<Route> {
+        ReactiveCoordinator(self)
     }
 }
+
+#endif
 
 extension ReactiveCoordinator {
     /// A binder that triggers every route it receives on the coordinator; see
     /// `ReactiveRouter.trigger()`.
     public func trigger() -> Binder<Route> {
-        ReactiveRouter(base).trigger()
+        ReactiveRouter(router).trigger()
     }
 
     /// A binder that triggers `route` on every event it receives; see
     /// `ReactiveRouter.trigger(_:)`.
     public func trigger(_ route: Route) -> Binder<Void> {
-        ReactiveRouter(base).trigger(route)
+        ReactiveRouter(router).trigger(route)
     }
 
     ///
@@ -124,8 +138,32 @@ extension ReactiveCoordinator {
     /// runs, whether or not an override of it calls `super`. Emits on the main thread.
     ///
     public var completedRoutes: Observable<Route> {
-        base.completedRouteRelay.asObservable()
+        node.completedRouteRelay(of: Route.self).asObservable()
     }
 }
 
-#endif
+// Only its address is used, as the association key; it is never read or written.
+nonisolated(unsafe) private var completedRouteRelayAssociationKey: UInt8 = 0
+
+extension CoordinatorNode {
+    /// One relay per coordinator, fed by its completed-route observers, which no
+    /// override of `completeTransition(for:)` can bypass. `routeType` is the
+    /// coordinator's own route type.
+    fileprivate func completedRouteRelay<Route: Routable>(of routeType: Route.Type) -> PublishRelay<Route> {
+        if let relay = objc_getAssociatedObject(self, &completedRouteRelayAssociationKey) as? PublishRelay<Route> {
+            return relay
+        }
+        let relay = PublishRelay<Route>()
+        _ = addTypeErasedCompletedRouteObserver { route in
+            // Only this coordinator reports to its own observers, and it only ever
+            // reports its own route type.
+            guard let typedRoute = route as? Route else {
+                assertionFailure("\(String(describing: type(of: route))) reported to an observer of \(String(describing: Route.self)).")
+                return
+            }
+            relay.accept(typedRoute)
+        }
+        objc_setAssociatedObject(self, &completedRouteRelayAssociationKey, relay, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return relay
+    }
+}
