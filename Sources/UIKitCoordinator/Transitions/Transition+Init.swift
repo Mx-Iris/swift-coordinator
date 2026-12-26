@@ -122,7 +122,8 @@ extension Transition {
                 return
             }
             let shownViewController = presentable.viewController
-            if context.options.animated {
+            // Outside a window UIKit would put off an animated change, and those after it.
+            if context.options.animated, hostViewController.viewIfLoaded?.window != nil {
                 performAction(hostViewController, shownViewController)
             } else {
                 // These methods take no `animated` argument; containers ask UIView instead.

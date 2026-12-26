@@ -20,7 +20,8 @@ import CoordinatorSupport
 /// `NavigationTransition` does neither.
 ///
 /// Several coordinators can share one navigation controller, for example when a child flow
-/// continues on its parent's stack. They then share the `animationDelegate` and `delegate` too.
+/// continues on its parent's stack. They then share the `animationDelegate` and `delegate` too,
+/// and the child remains one until it is removed explicitly.
 ///
 @MainActor
 open class NavigationCoordinator<Route: Routable>: ViewCoordinator<Route, NavigationTransition> {
@@ -41,6 +42,22 @@ open class NavigationCoordinator<Route: Routable>: ViewCoordinator<Route, Naviga
     public var delegate: (any UINavigationControllerDelegate)? {
         get { animationDelegate.delegate }
         set { animationDelegate.delegate = newValue }
+    }
+
+    ///
+    /// `false` while a coordinator above this one has the same root view controller: the
+    /// navigation controller then says nothing about whether this coordinator is still in
+    /// use. Call `removeFromParent()` when its flow is over.
+    ///
+    /// Otherwise what `ViewCoordinator` returns.
+    ///
+    open override var isRemovableFromParent: Bool {
+        var ancestor = parent
+        while let coordinator = ancestor {
+            if (coordinator as? any ViewPresentable)?.viewController === rootViewController { return false }
+            ancestor = coordinator.parent
+        }
+        return super.isRemovableFromParent
     }
 
     ///

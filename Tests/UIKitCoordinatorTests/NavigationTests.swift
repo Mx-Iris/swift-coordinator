@@ -10,6 +10,16 @@ import UIKitCoordinator
 @MainActor
 @Suite("Navigation transitions")
 struct NavigationTransitionTests {
+    /// What `.push` does in a window. Outside one it never animates.
+    private func animatedPush(of presentable: any ViewPresentable) -> NavigationTransition {
+        NavigationTransition(presentables: [presentable]) { context, completion in
+            let navigationController = context.viewController
+            navigationController.changeStackForTransition(showing: [presentable], animated: true, completion: completion) { isAnimated in
+                navigationController.pushViewController(presentable.viewController, animated: isAnimated)
+            }
+        }
+    }
+
     @Test("a change without animation completes at once, after the presentation callback")
     func changeWithoutAnimationCompletesAtOnce() {
         let navigationController = SimulatedNavigationController()
@@ -38,7 +48,7 @@ struct NavigationTransitionTests {
         var events: [String] = []
         pushedCoordinator.onPresented = { events.append("presented") }
 
-        coordinator.performTransition(.push(pushedCoordinator)) { events.append("completion") }
+        coordinator.performTransition(animatedPush(of: pushedCoordinator)) { events.append("completion") }
         #expect(events.isEmpty)
         #expect(coordinator.children.first === pushedCoordinator)
 
@@ -56,7 +66,7 @@ struct NavigationTransitionTests {
         let pushedViewController = PresentationRecordingViewController()
         var completionCount = 0
 
-        NavigationTransition.push(pushedViewController).perform(on: navigationController, with: .default) { completionCount += 1 }
+        animatedPush(of: pushedViewController).perform(on: navigationController, with: .default) { completionCount += 1 }
         navigationController.viewControllers.removeLast()
         transitionCoordinator.finish()
 
@@ -85,6 +95,24 @@ struct NavigationTransitionTests {
         perform(.push(viewControllers[3]))
         #expect(navigationController.viewControllers == [viewControllers[0], viewControllers[3]])
         #expect(completionCount == 5)
+    }
+
+    /// UIKit puts off an animated change that follows another one outside a window, for example
+    /// in the sidebar of a collapsed split view.
+    @Test("outside a window, UIKit is asked not to animate, so a coordinator pushed after another change is shown and kept")
+    func coordinatorPushedOutsideAWindowIsKept() {
+        let navigationController = SimulatedNavigationController()
+        let coordinator = TestNavigationCoordinator(rootViewController: navigationController)
+        let pushedCoordinator = PresentationRecordingViewCoordinator()
+        coordinator.performTransition(.set([UIViewController(), UIViewController()]))
+        coordinator.performTransition(.pop())
+
+        coordinator.performTransition(.push(pushedCoordinator), with: TransitionOptions(animated: true))
+
+        #expect(navigationController.requestedAnimations.last == false)
+        #expect(navigationController.topViewController === pushedCoordinator.rootViewController)
+        #expect(pushedCoordinator.presentationCallbackCount == 1)
+        #expect(coordinator.children.first === pushedCoordinator)
     }
 
     @Test("popping the only view controller completes and changes nothing")
@@ -223,6 +251,25 @@ struct NavigationCoordinatorTests {
         #expect(childCoordinator.animationDelegate === parentCoordinator.animationDelegate)
         #expect(childCoordinator.children.isEmpty)
         #expect(parentCoordinator.children.first === childCoordinator)
+    }
+
+    @Test("a coordinator sharing a navigation controller with one further up is kept until removed, and an unrelated one is pruned")
+    func sharingCoordinatorIsKeptUntilRemoved() {
+        let rootCoordinator = TestNavigationCoordinator()
+        let middleCoordinator = KeptViewCoordinator()
+        let sharingCoordinator = TestNavigationCoordinator(rootViewController: rootCoordinator.rootViewController)
+        let unrelatedCoordinator = TestNavigationCoordinator()
+        rootCoordinator.addChild(middleCoordinator)
+        middleCoordinator.addChild(sharingCoordinator)
+        middleCoordinator.addChild(unrelatedCoordinator)
+
+        middleCoordinator.trigger(.next)
+        #expect(middleCoordinator.children.count == 1)
+        #expect(middleCoordinator.children.first === sharingCoordinator)
+
+        sharingCoordinator.removeFromParent()
+        #expect(middleCoordinator.children.isEmpty)
+        #expect(sharingCoordinator.isRemovableFromParent)
     }
 
     @Test("the navigation controller keeps its delegate when the coordinator is gone")
