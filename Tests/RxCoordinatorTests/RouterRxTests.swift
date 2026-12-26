@@ -1,53 +1,10 @@
 import XCTest
-import AppKit
 @preconcurrency import RxSwift
-import AppKitCoordinator
+import SwiftCoordinator
 import RxCoordinator
 
-enum RxTestRoute: Routable, Equatable {
-    case first
-    case second
-}
-
-/// A router that records the routes it is asked to trigger, and on which thread.
-@MainActor
-final class RecordingRouter: Router {
-    private(set) var triggeredRoutes: [RxTestRoute] = []
-    private(set) var triggeredOnMainThread: [Bool] = []
-    var onTrigger: () -> Void = {}
-
-    func trigger(_ route: RxTestRoute, with options: TransitionOptions, completion: PresentationHandler?) {
-        triggeredRoutes.append(route)
-        triggeredOnMainThread.append(Thread.isMainThread)
-        onTrigger()
-        completion?()
-    }
-}
-
-final class RxTestViewController: NSViewController {
-    override func loadView() {
-        view = NSView()
-    }
-}
-
-/// A coordinator whose `completeTransition(for:)` override, like most app overrides,
-/// never calls `super`.
-@MainActor
-final class RxTestCoordinator: ViewCoordinator<RxTestRoute, BasicViewTransition> {
-    private(set) var hookRoutes: [RxTestRoute] = []
-
-    init() {
-        super.init(rootViewController: RxTestViewController(), initialRoute: nil)
-    }
-
-    override func prepareTransition(for route: RxTestRoute) -> BasicViewTransition {
-        .none()
-    }
-
-    override func completeTransition(for route: RxTestRoute) {
-        hookRoutes.append(route)
-    }
-}
+// Every test here runs on both platforms unchanged: the bindings are spelled the same on
+// each. What differs between the platforms is in TestSupport.swift.
 
 @MainActor
 final class RouterRxTests: XCTestCase {
@@ -105,6 +62,32 @@ final class RouterRxTests: XCTestCase {
         routes.onNext(.first)
 
         XCTAssertEqual(coordinator.hookRoutes, [.first])
+    }
+
+    func testCoordinatorRxFixedRouteTriggerTriggersItsRouteOnEveryEvent() {
+        let coordinator = RxTestCoordinator()
+        let taps = PublishSubject<Void>()
+        let disposeBag = DisposeBag()
+        taps.bind(to: coordinator.rx.trigger(.second)).disposed(by: disposeBag)
+
+        taps.onNext(())
+        taps.onNext(())
+
+        XCTAssertEqual(coordinator.hookRoutes, [.second, .second])
+    }
+
+    /// A coordinator is an `NSObject`, which RxSwift gives an `rx` of its own. The type of
+    /// `reactiveCoordinator` is left to inference on purpose: an annotation would pick the
+    /// right `rx` even if the wrong one took precedence.
+    func testCoordinatorRxIsTheCoordinatorsRatherThanTheObjects() {
+        let coordinator = RxTestCoordinator()
+
+        let reactiveCoordinator = coordinator.rx
+        let reactiveObject = (coordinator as NSObject).rx
+
+        XCTAssertTrue(type(of: reactiveCoordinator) == ReactiveCoordinator<RxTestRoute>.self)
+        // The competing `rx` is in scope here, so the assertion above is not vacuous.
+        XCTAssertTrue(type(of: reactiveObject) == Reactive<NSObject>.self)
     }
 
     func testCompletedRoutesEmitsWhenTheCompleteTransitionOverrideSkipsSuper() {
