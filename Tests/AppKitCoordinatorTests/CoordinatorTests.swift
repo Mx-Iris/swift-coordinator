@@ -266,6 +266,54 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(parentCoordinator.children.isEmpty)
     }
 
+    /// The parent is often the only owner of a coordinator, and may drop it during its own
+    /// transition. The caller still has to hear that the transition has ended.
+    func testCompletionArrivesWhenTheCoordinatorIsReleasedDuringItsTransition() {
+        let driver = ManualTransitionDriver()
+        var coordinator: TestViewCoordinator? = TestViewCoordinator { _ in driver.makeTransition() }
+        weak var releasedCoordinator = coordinator
+        var completionCount = 0
+        coordinator?.trigger(.next) { completionCount += 1 }
+
+        coordinator = nil
+        XCTAssertEqual(completionCount, 0)
+        driver.finish()
+
+        XCTAssertEqual(completionCount, 1)
+        XCTAssertNil(releasedCoordinator, "the finished transition must not keep the coordinator alive")
+    }
+
+    /// `.route(_:on:)` lists the coordinator it hands over to among its presentables, and
+    /// that one can be above the coordinator performing the transition.
+    func testRoutingToAnAncestorKeepsTheTreeFreeOfCycles() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator { [unowned parentCoordinator] _ in .route(.next, on: parentCoordinator) }
+        let driver = ManualTransitionDriver()
+        // Holds the child, whose view controller is not on screen.
+        parentCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+
+        childCoordinator.trigger(.next)
+
+        XCTAssertTrue(childCoordinator.parent === parentCoordinator)
+        XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
+        XCTAssertNil(parentCoordinator.parent)
+        XCTAssertTrue(childCoordinator.children.isEmpty)
+        driver.finish()
+    }
+
+    func testCoordinatorCannotBecomeAChildOfItselfOrOfADescendant() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        parentCoordinator.addChild(childCoordinator)
+
+        parentCoordinator.addChild(parentCoordinator)
+        childCoordinator.addChild(parentCoordinator)
+
+        XCTAssertNil(parentCoordinator.parent)
+        XCTAssertEqual(parentCoordinator.children.count, 1)
+        XCTAssertTrue(childCoordinator.children.isEmpty)
+    }
+
     // MARK: Transition context
 
     func testContextViewControllerFallsBackToTheWindowControllersContent() {
