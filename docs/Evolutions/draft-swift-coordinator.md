@@ -558,13 +558,13 @@ C1. **检查点：两端都能用** —— 依赖：步骤 3、8
    - 验收：macOS、Mac Catalyst、iOS、visionOS、tvOS 五个目标各编译一次 → 全部退出码 0；macOS 与 Catalyst 的全部测试 → 退出码 0。到这里 RV 提案可以用本地路径开始试迁
    - 证据：
 
-9. **Rx 绑定合并** —— 改动地图 `RxCoordinator`
+9. **Rx 绑定合并（完成）** —— 改动地图 `RxCoordinator`
    - 依赖：步骤 5
    - 行为：
      - 两端的 `router.rx.trigger()` 与 `coordinator.rx.completedRoutes` 写法相同
      - 主线程上的事件同步触发路由
    - 验收：macOS 与 Catalyst 各跑一遍 `RxCoordinatorTests` → 退出码 0
-   - 证据：
+   - 证据：macOS `swift test` → 退出码 0，Catalyst `-only-testing:RxCoordinatorTests` → 退出码 0，两端各 8 条，测试本体没有平台分支
 10. **切到 Swift 6 模式** —— 改动地图 `Package.swift`
    - 依赖：步骤 9
    - 行为：所有模块在 Swift 6 模式与新包默认开关下编译，没有并发警告；行为不变
