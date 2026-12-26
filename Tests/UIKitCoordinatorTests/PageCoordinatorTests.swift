@@ -166,6 +166,19 @@ struct PageCoordinatorTests {
         coordinator.performTransition(.set(thirdCoordinator, direction: .forward))
         #expect(coordinator.children.map(ObjectIdentifier.init) == [secondCoordinator, thirdCoordinator].map(ObjectIdentifier.init))
     }
+
+    @Test("a page's coordinator that was removed and set again stays a child")
+    func pageCoordinatorSetAgainAfterRemovalIsKept() {
+        let firstCoordinator = TestViewCoordinator()
+        let secondCoordinator = TestViewCoordinator()
+        let coordinator = PageCoordinator<TestRoute>(pages: [firstCoordinator, secondCoordinator])
+        coordinator.removeChild(secondCoordinator)
+
+        coordinator.performTransition(.set(secondCoordinator, direction: .forward))
+        coordinator.performTransition(.set(firstCoordinator, direction: .reverse))
+
+        #expect(coordinator.children.count == 2)
+    }
 }
 
 extension UIPageViewController.TransitionStyle {

@@ -208,4 +208,44 @@ final class PresentationHostedTests: HostedTestCase {
         try await waitUntil("the previous root is released") { previousRootViewController == nil }
         XCTAssertTrue(newRootCoordinator.rootViewController.viewIfLoaded?.window === window)
     }
+
+    /// A flow that was presented takes over the window, for example after signing in.
+    func testMakingWhatThePreviousRootPresentsTheRoot() async throws {
+        for style in [UIModalPresentationStyle.fullScreen, .overFullScreen, .pageSheet] {
+            for presentsAnotherOne in [false, true] {
+                let description = "style \(style.rawValue), presents another one: \(presentsAnotherOne)"
+                let previousRootCoordinator = RecordingViewCoordinator()
+                let window = try await makeVisibleWindow(rootViewController: previousRootCoordinator.rootViewController)
+                let newRootCoordinator = RecordingViewCoordinator()
+                newRootCoordinator.rootViewController.modalPresentationStyle = style
+                try await perform(.present(newRootCoordinator), on: previousRootCoordinator)
+                let upperCoordinator = RecordingViewCoordinator()
+                if presentsAnotherOne {
+                    upperCoordinator.rootViewController.modalPresentationStyle = .fullScreen
+                    try await perform(.present(upperCoordinator), on: newRootCoordinator)
+                }
+
+                newRootCoordinator.setRoot(for: window)
+                XCTAssertTrue(window.rootViewController === newRootCoordinator.rootViewController, description)
+                XCTAssertEqual(newRootCoordinator.presentationCallbackCount, 2, description)
+
+                // Whatever UIKit still does to end the presentation.
+                let isTakenOffScreen = await becomesTrue(within: 1) {
+                    newRootCoordinator.rootViewController.presentingViewController == nil
+                        && previousRootCoordinator.rootViewController.presentedViewController == nil
+                }
+                XCTAssertTrue(isTakenOffScreen, "still presented, \(description)")
+                _ = await becomesTrue(within: 0.5) { false }
+                let newRootView = try XCTUnwrap(newRootCoordinator.rootViewController.viewIfLoaded, description)
+                XCTAssertTrue(window.rootViewController === newRootCoordinator.rootViewController, description)
+                XCTAssertTrue(newRootView.window === window, description)
+                XCTAssertEqual(newRootView.convert(newRootView.bounds, to: nil), window.bounds, description)
+                XCTAssertNil(previousRootCoordinator.rootViewController.viewIfLoaded?.window, description)
+                if presentsAnotherOne {
+                    XCTAssertNil(upperCoordinator.rootViewController.viewIfLoaded?.window, description)
+                }
+                await closeTestWindows()
+            }
+        }
+    }
 }

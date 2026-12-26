@@ -42,7 +42,7 @@ struct NavigationTransitionTests {
     func animatedPushWaitsForItsAnimation() {
         let navigationController = SimulatedNavigationController()
         let transitionCoordinator = SimulatedTransitionCoordinator()
-        navigationController.simulatedTransitionCoordinator = transitionCoordinator
+        navigationController.transitionCoordinatorOfNextChange = transitionCoordinator
         let coordinator = TestNavigationCoordinator(rootViewController: navigationController)
         let pushedCoordinator = PresentationRecordingViewCoordinator()
         var events: [String] = []
@@ -62,7 +62,7 @@ struct NavigationTransitionTests {
     func cancelledPushIsNotPresented() {
         let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
         let transitionCoordinator = SimulatedTransitionCoordinator()
-        navigationController.simulatedTransitionCoordinator = transitionCoordinator
+        navigationController.transitionCoordinatorOfNextChange = transitionCoordinator
         let pushedViewController = PresentationRecordingViewController()
         var completionCount = 0
 
@@ -73,6 +73,157 @@ struct NavigationTransitionTests {
         #expect(completionCount == 1)
         #expect(pushedViewController.presentationCallbackCount == 0)
     }
+
+    // MARK: During another transition
+
+    @Test("an animated change that starts no transition does not wait for another one's")
+    func changeDoesNotWaitForAnotherTransition() {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        navigationController.simulatedTransitionCoordinator = SimulatedTransitionCoordinator()
+        let pushedViewController = PresentationRecordingViewController()
+        var completionCount = 0
+
+        animatedPush(of: pushedViewController).perform(on: navigationController, with: .default) { completionCount += 1 }
+
+        #expect(completionCount == 1)
+        #expect(pushedViewController.presentationCallbackCount == 1)
+    }
+
+    /// UIKit puts off a change, animated or not, while it performs a transition it cannot preempt.
+    @Test("a change without animation that UIKit postpones completes once it has been made")
+    func postponedChangeCompletesOnceMade() {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        let otherTransitionCoordinator = SimulatedTransitionCoordinator()
+        navigationController.simulatedTransitionCoordinator = otherTransitionCoordinator
+        navigationController.changeOutcome = .postponed
+        let coordinator = TestNavigationCoordinator(rootViewController: navigationController)
+        let pushedCoordinator = PresentationRecordingViewCoordinator()
+        var completionCount = 0
+
+        coordinator.performTransition(.push(pushedCoordinator), with: TransitionOptions(animated: false)) { completionCount += 1 }
+        #expect(completionCount == 0)
+        #expect(coordinator.children.first === pushedCoordinator)
+
+        otherTransitionCoordinator.finish()
+        #expect(navigationController.topViewController === pushedCoordinator.rootViewController)
+        #expect(completionCount == 1)
+        #expect(pushedCoordinator.presentationCallbackCount == 1)
+        #expect(coordinator.children.first === pushedCoordinator)
+    }
+
+    @Test("an animated change that UIKit postpones completes once its own animation has ended")
+    func postponedAnimatedChangeWaitsForItsOwnAnimation() {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        let otherTransitionCoordinator = SimulatedTransitionCoordinator()
+        let ownTransitionCoordinator = SimulatedTransitionCoordinator()
+        navigationController.simulatedTransitionCoordinator = otherTransitionCoordinator
+        navigationController.transitionCoordinatorOfNextChange = ownTransitionCoordinator
+        navigationController.changeOutcome = .postponed
+        let pushedViewController = PresentationRecordingViewController()
+        var completionCount = 0
+
+        animatedPush(of: pushedViewController).perform(on: navigationController, with: .default) { completionCount += 1 }
+        otherTransitionCoordinator.finish()
+        #expect(navigationController.topViewController === pushedViewController)
+        #expect(completionCount == 0)
+
+        ownTransitionCoordinator.finish()
+        #expect(completionCount == 1)
+        #expect(pushedViewController.presentationCallbackCount == 1)
+    }
+
+    @Test("a change UIKit refuses completes without the presentation callback", arguments: [true, false])
+    func refusedChangeCompletes(isInTransition: Bool) async {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        let otherTransitionCoordinator = SimulatedTransitionCoordinator()
+        navigationController.simulatedTransitionCoordinator = isInTransition ? otherTransitionCoordinator : nil
+        navigationController.changeOutcome = .refused
+        let pushedViewController = PresentationRecordingViewController()
+        var completionCount = 0
+
+        animatedPush(of: pushedViewController).perform(on: navigationController, with: .default) { completionCount += 1 }
+        // Still reported after it has ended, which must not be waited for again.
+        otherTransitionCoordinator.finish()
+        await waitOnMainActor { completionCount == 1 }
+
+        #expect(completionCount == 1)
+        #expect(pushedViewController.presentationCallbackCount == 0)
+    }
+
+    @Test("a change completes although UIKit drops the handler that waits for its animation")
+    func droppedAnimationHandlerCompletes() async {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        let pushedViewController = PresentationRecordingViewController()
+        var completionCount = 0
+
+        let violations = recordingViolations {
+            autoreleasepool {
+                navigationController.transitionCoordinatorOfNextChange = SimulatedTransitionCoordinator()
+                animatedPush(of: pushedViewController).perform(on: navigationController, with: .default) { completionCount += 1 }
+                navigationController.simulatedTransitionCoordinator = nil
+            }
+        }
+        await waitOnMainActor { completionCount == 1 }
+
+        #expect(violations.isEmpty)
+        #expect(completionCount == 1)
+        #expect(pushedViewController.presentationCallbackCount == 1)
+    }
+
+    // MARK: Showing
+
+    @Test("show without animation completes at once although another transition is in progress")
+    func showDoesNotWaitForAnotherTransition() {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        navigationController.simulatedTransitionCoordinator = SimulatedTransitionCoordinator()
+        let shownViewController = PresentationRecordingViewController()
+        var completionCount = 0
+
+        NavigationTransition.show(shownViewController).perform(on: navigationController, with: TransitionOptions(animated: false)) { completionCount += 1 }
+
+        #expect(navigationController.topViewController === shownViewController)
+        #expect(completionCount == 1)
+        #expect(shownViewController.presentationCallbackCount == 1)
+    }
+
+    @Test("show completes once a push that UIKit postpones has been made")
+    func postponedShowCompletesOnceMade() {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        let otherTransitionCoordinator = SimulatedTransitionCoordinator()
+        navigationController.simulatedTransitionCoordinator = otherTransitionCoordinator
+        navigationController.changeOutcome = .postponed
+        let shownViewController = PresentationRecordingViewController()
+        var isShownAtCompletion: Bool?
+
+        NavigationTransition.show(shownViewController).perform(on: navigationController, with: TransitionOptions(animated: false)) {
+            isShownAtCompletion = navigationController.topViewController === shownViewController
+        }
+        #expect(isShownAtCompletion == nil)
+        #expect(shownViewController.presentationCallbackCount == 0)
+
+        otherTransitionCoordinator.finish()
+        #expect(isShownAtCompletion == true)
+        #expect(shownViewController.presentationCallbackCount == 1)
+    }
+
+    /// UIKit raises an exception for it.
+    @Test("showing what is already on the stack completes and changes nothing")
+    func showingWhatIsOnTheStackCompletes() {
+        let rootViewController = PresentationRecordingViewController()
+        let navigationController = SimulatedNavigationController(rootViewController: rootViewController)
+        navigationController.repeatedPushCount = 0
+        var completionCount = 0
+
+        // From inside the navigation controller, too.
+        BasicViewTransition.show(rootViewController).perform(on: navigationController, with: .default) { completionCount += 1 }
+        BasicViewTransition.show(rootViewController).perform(on: rootViewController, with: .default) { completionCount += 1 }
+
+        #expect(navigationController.repeatedPushCount == 0)
+        #expect(completionCount == 2)
+        #expect(rootViewController.presentationCallbackCount == 0)
+    }
+
+    // MARK: Outside a window
 
     @Test("outside a window, every change completes at once, animated or not", arguments: [true, false])
     func changesOutsideAWindowComplete(animated: Bool) {
@@ -587,7 +738,22 @@ private final class SimulatedNavigationController: UINavigationController {
         case other
     }
 
+    /// What a push leads to.
+    enum ChangeOutcome {
+        case made
+        /// The stack changes once the transition in progress has ended.
+        case postponed
+        case refused
+    }
+
+    var changeOutcome = ChangeOutcome.made
     var simulatedTransitionCoordinator: SimulatedTransitionCoordinator?
+
+    /// The transition that the next change starts.
+    var transitionCoordinatorOfNextChange: SimulatedTransitionCoordinator?
+
+    /// How often it was asked to push what is on the stack. UIKit raises an exception then.
+    var repeatedPushCount = 0
     private(set) var requestedAnimations: [Bool] = []
     private(set) var assignedDelegates: [AssignedDelegate] = []
 
@@ -599,7 +765,30 @@ private final class SimulatedNavigationController: UINavigationController {
 
     override func pushViewController(_ viewController: UIViewController, animated: Bool) {
         requestedAnimations.append(animated)
-        super.pushViewController(viewController, animated: animated)
+        guard !viewControllers.contains(viewController) else {
+            repeatedPushCount += 1
+            return
+        }
+        switch changeOutcome {
+        case .made:
+            super.pushViewController(viewController, animated: animated)
+            if let transitionCoordinatorOfNextChange {
+                simulatedTransitionCoordinator = transitionCoordinatorOfNextChange
+                self.transitionCoordinatorOfNextChange = nil
+            }
+        case .postponed:
+            simulatedTransitionCoordinator?.animate(alongsideTransition: nil) { _ in
+                self.pushAfterTransition(viewController)
+            }
+        case .refused:
+            break
+        }
+    }
+
+    private func pushAfterTransition(_ viewController: UIViewController) {
+        simulatedTransitionCoordinator = transitionCoordinatorOfNextChange
+        transitionCoordinatorOfNextChange = nil
+        super.pushViewController(viewController, animated: false)
     }
 }
 

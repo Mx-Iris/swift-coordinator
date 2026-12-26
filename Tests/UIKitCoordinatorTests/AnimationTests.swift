@@ -265,6 +265,40 @@ struct InteractiveTransitionTests {
         #expect(fixture.coordinator.hookRoutes.isEmpty)
     }
 
+    @Test("a gesture that ends after its animation was started again leaves the new transition alone", arguments: [true, false])
+    func endedGestureLeavesAnotherTransitionAlone(shouldFinish: Bool) {
+        let fixture = Fixture()
+        fixture.registerGesture(shouldFinish: shouldFinish)
+        fixture.gestureRecognizer.send(.began)
+        fixture.container.finishTransition()
+        fixture.animation.start()
+
+        fixture.gestureRecognizer.send(.changed, progress: 0.5)
+        fixture.gestureRecognizer.send(.ended)
+
+        #expect(fixture.interactionEvents.isEmpty)
+        #expect(fixture.animation.interactionController != nil)
+    }
+
+    /// The transition takes place in a view controller that only the last coordinator knows.
+    @Test("a cancelled transition is noticed behind two coordinators it was handed over to")
+    func cancelledTransitionOfARoutedCoordinatorIsNotReported() {
+        let fixture = Fixture()
+        let middleCoordinator = TestViewCoordinator { _ in .route(.next, on: fixture.coordinator) }
+        let coordinator = InteractiveTestCoordinator()
+        coordinator.transitionProvider = { _ in .route(.next, on: middleCoordinator) }
+        let gestureRecognizer = SimulatedGestureRecognizer()
+        coordinator.registerInteractiveTransition(for: .next, triggeredBy: gestureRecognizer, progress: { _ in 0 }, shouldFinish: { _ in false })
+
+        gestureRecognizer.send(.began)
+        #expect(fixture.isShown)
+        gestureRecognizer.send(.ended)
+        fixture.container.finishTransition()
+
+        #expect(fixture.interactionEvents == ["cancel"])
+        #expect(coordinator.hookRoutes.isEmpty)
+    }
+
     @Test("a transition without an interactive animation is performed once and reported")
     func plainTransitionIsPerformed() {
         let coordinator = InteractiveTestCoordinator()

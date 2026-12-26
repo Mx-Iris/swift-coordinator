@@ -34,6 +34,21 @@ final class TabBarHostedTests: HostedTestCase {
         XCTAssertFalse(isAnimated)
     }
 
+    func testSelectingAnotherTabDuringAnAnimationWaitsForItsOwn() async throws {
+        let eventLog = EventLog()
+        let coordinator = try await makeVisibleTabBarCoordinator()
+        let firstAnimation = ViewControllerAnimation(presentation: RecordingTransitionAnimation(eventLog: eventLog), dismissal: nil)
+        let secondAnimation = ViewControllerAnimation(presentation: RecordingTransitionAnimation(eventLog: eventLog), dismissal: nil)
+
+        coordinator.performTransition(.selectItem(at: 1, animation: firstAnimation)) { eventLog.append("first completed") }
+        coordinator.performTransition(.selectItem(at: 0, animation: secondAnimation)) { eventLog.append("second completed") }
+
+        try await waitUntil("both transitions complete") { eventLog.events.filter { $0.hasSuffix("completed") }.count == 2 }
+        XCTAssertEqual(eventLog.events.filter { $0 == "animation ended" }.count, 2)
+        XCTAssertEqual(eventLog.events.last, "second completed")
+        XCTAssertEqual(coordinator.rootViewController.selectedIndex, 0)
+    }
+
     private func makeVisibleTabBarCoordinator() async throws -> TabBarCoordinator<HostedTestRoute> {
         let firstViewController = AppearanceRecordingViewController()
         let coordinator = TabBarCoordinator<HostedTestRoute>(tabs: [firstViewController, UIViewController()])
