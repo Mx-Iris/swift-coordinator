@@ -105,7 +105,7 @@ RV 的 iOS 端打开第二个窗口（iPad 多窗口、从文件打开）时已�
 - `context.viewController` 非可选：UIKit 的转场总有宿主控制器。
 - 初始路由在 `init` 里同步执行，不带动画。需要窗口的转场（`present`）不能当初始路由，要等根控制器进了窗口再触发；AppKit 端本来就是这条规则。
 - completion 在转场真正结束时调用：有动画的等 `transitionCoordinator`，没有动画的立即调用；`presented(from:)` 在 completion 之前送达，push 与 present 补上这个回调。
-- `present` 被 UIKit 拒绝时（宿主不在窗口里，或已经在呈现别的控制器），记一条警告并立即收尾，不送 `presented(from:)`；后面的转场照常继续。
+- `present` 被 UIKit 拒绝时（宿主不在窗口里，或已经在呈现别的控制器），记一条警告并收尾，不送 `presented(from:)`；后面的转场照常继续。宿主正在做别的转场时，UIKit 只是把呈现推迟到那次转场结束，库也等到那时再判断。
 - 剪枝发生在每次转场结束、以及导航控制器 `didShow` 之后，并向上传到根节点，沿用 XCoordinator 的行为。
 - 工厂方法 `push`、`pop`、`popToRoot`、`set`、`present`、`presentOnRoot`、`dismiss`、`dismissToRoot`、`embed`、`show`、`showDetail` 名字不变；标签与分页容器的参数标签照 AppKit 端已定的规则（`selectItem(at:)`）。
 - 导航控制器与标签控制器的 delegate 仍由库占用，用户的 delegate 经协调器的 `delegate` 属性转发。
@@ -339,6 +339,7 @@ extension Transition {
     public static func route<RoutedCoordinator: Coordinating>(_ route: RoutedCoordinator.Route, on coordinator: RoutedCoordinator) -> Self
     public static func trigger<Route: Routable>(_ route: Route, on router: any Router<Route>) -> Self
     public static func perform(_ action: @escaping @MainActor () -> Void) -> Self
+    public static func perform<TransitionType: TransitionProtocol>(_ transition: TransitionType, on viewController: TransitionType.ViewController) -> Self
 }
 
 extension Transition where ViewController: UINavigationController {
@@ -367,7 +368,9 @@ extension Transition where ViewController: UIPageViewController {
 }
 ```
 
-`present` 调用后立即检查被呈现者的 `presentingViewController`：为 `nil` 就是被拒绝了，由库收尾；否则等 UIKit 的 completion。
+`present` 调用后检查被呈现者的 `presentingViewController`：不为 `nil` 就等 UIKit 的 completion；为 `nil` 时，宿主有 `transitionCoordinator` 就等它结束再查一次，仍为 `nil` 才算被拒绝，由库收尾。被呈现者已在别处呈现时 UIKit 会抛异常，库在调用前拦下。`show` / `showDetail` 没有容器接手时改走同一条呈现路径。
+
+`performTransition` 与 `trigger` 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。`.route(_:on:)` 指向自己或祖先时不把它加为子节点，否则树会成环。
 
 导航栈的四种操作共用一个内部方法：执行改动，若 `transitionCoordinator` 存在且这次带动画，就在它的 completion 里收尾（交互取消也算结束），否则立即收尾。`set(_:for:)` 与 `show(_:)` 没有系统回调，改完即收尾。
 
@@ -594,6 +597,7 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 - **其余下游的迁移**：CodeOrganizer 用量最大（45 个文件），其次 StarLight、NeteaseCloudMusicUploader；FormMaster 要先提到 iOS 15。各自另开提案。
 - **AppKitPlus 导航控制器的转场**：RV 的 `Transition+Navigation.swift` 与 UIKit 端的导航转场同形，以后可以用一个 trait 收进 `AppKitCoordinator`；先在 RV 里稳定。
 - **随库提供测试替身**：RV 自己写了两个记录路由的 `MockRouter` 和一个「未实现」路由器，以后可以做成一个测试支持产品。
+- **AppKit 端两处同类隐患**：`.route(_:on:)` 指向自己或祖先时会把对方加成自己的子节点；`trigger` 弱引用协调器，它先被释放时会丢掉调用方的 completion。UIKit 端已处理，AppKit 端随整体自审一并定。
 - **用户下滑关闭 sheet 后的剪枝**：与 XCoordinator 现状相同，要等下一次转场才剪；需要接管 presentation controller 的 delegate，另行评估。
 
 ## 决策日志
@@ -611,4 +615,5 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 | 2026-12-26 | 归档与历史 | 用户定：RV 验收后归档两个旧仓库；新仓库延续 CocoaCoordinator 的提交历史 |
 | 2026-12-26 | UIKit 测试分两层 | 小实验查明无宿主时不能创建窗口：不需要窗口的跑包测试，需要窗口的放进最小宿主 App |
 | 2026-12-26 | `present` 被拒绝时由库收尾 | 小实验查明 UIKit 此时不调用 completion，会让整串转场停住 |
+| 2026-12-26 | `present` 区分推迟与拒绝 | 反汇编 UIKitCore 27.2：宿主正在转场时呈现会推迟，此刻 `presentingViewController` 也是 `nil`，立即收尾会报错成拒绝 |
 | 2026-12-26 | Accepted | 用户批准，开始实现；可选工序改为再加两道：每步交给 subagent、几步同时做（步骤 6、7、9） |
