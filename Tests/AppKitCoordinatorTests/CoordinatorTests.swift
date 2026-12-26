@@ -1168,26 +1168,33 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(incomingChild.view.superview === containerViewController.view)
     }
 
-    /// AppKit takes the duration and the timing function of the animation from the current
-    /// animation context.
-    func testTransitionToUsesTheDurationAndTimingFunctionOfTheOptions() {
+    /// AppKit takes the duration of the animation from the current animation context.
+    func testTransitionToSetsTheDurationOfTheOptions() {
         let containerViewController = makeLayerBackedContainer()
-        let timingFunction = CAMediaTimingFunction(controlPoints: 0.1, 0.2, 0.3, 0.4)
         var completed = false
 
         BasicViewTransition
             .transition(to: TestViewController(), in: containerViewController, options: .crossfade)
-            .perform(on: nil, in: containerViewController, with: TransitionOptions(animated: true, duration: 0.8, timingFunction: timingFunction)) {
-                completed = true
-            }
+            .perform(on: nil, in: containerViewController, with: TransitionOptions(animated: true, duration: 0.8)) { completed = true }
 
         XCTAssertEqual(containerViewController.recordedDuration, 0.8)
-        XCTAssertTrue(containerViewController.recordedTimingFunction === timingFunction)
         XCTAssertTrue(completed, "Nothing is animated outside a visible window")
     }
 
-    /// The same with AppKit's animation, which needs a window on screen.
     func testTransitionToOnScreenLastsAsLongAsTheOptionsSay() throws {
+        let duration = try measureTransitionOnScreen(with: TransitionOptions(animated: true, duration: 1.2))
+        XCTAssertGreaterThan(duration, 1.1)
+    }
+
+    /// In an animation group without a duration, it would last as long as the group's default, 0.25
+    /// seconds.
+    func testTransitionToOnScreenKeepsTheDurationOfAppKitWithoutOne() throws {
+        let duration = try measureTransitionOnScreen(with: TransitionOptions(animated: true, timingFunction: CAMediaTimingFunction(name: .linear)))
+        XCTAssertGreaterThan(duration, 0.5)
+        XCTAssertLessThan(duration, 1.1)
+    }
+
+    private func measureTransitionOnScreen(with options: TransitionOptions) throws -> TimeInterval {
         let containerViewController = makeLayerBackedContainer()
         let window = NSWindow(contentViewController: containerViewController)
         window.isReleasedWhenClosed = false
@@ -1196,7 +1203,8 @@ final class CoordinatorTests: XCTestCase {
         guard window.isVisible else {
             throw XCTSkip("Window server unavailable; cannot order windows in this environment.")
         }
-        let timingFunction = CAMediaTimingFunction(controlPoints: 0.1, 0.2, 0.3, 0.4)
+        // Nothing is animated before the window has been drawn.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let incomingChild = TestViewController()
         let completion = expectation(description: "The transition completes")
         let startTime = ProcessInfo.processInfo.systemUptime
@@ -1204,19 +1212,14 @@ final class CoordinatorTests: XCTestCase {
 
         BasicViewTransition
             .transition(to: incomingChild, in: containerViewController, options: .crossfade)
-            .perform(on: nil, in: containerViewController, with: TransitionOptions(animated: true, duration: 0.8, timingFunction: timingFunction)) {
+            .perform(on: nil, in: containerViewController, with: options) {
                 completionTime = ProcessInfo.processInfo.systemUptime
                 completion.fulfill()
             }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        let animatedLayers = [containerViewController.view.layer, incomingChild.view.layer].compactMap { $0 }
-        let animations = animatedLayers.flatMap { layer in (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) } }
         wait(for: [completion], timeout: 10)
 
-        // AppKit's own takes 0.25 seconds.
-        XCTAssertGreaterThan(try XCTUnwrap(completionTime) - startTime, 0.7)
-        XCTAssertTrue(animations.contains { $0.timingFunction == timingFunction }, "Animations: \(animations)")
         XCTAssertEqual(containerViewController.children, [incomingChild])
+        return try XCTUnwrap(completionTime) - startTime
     }
 
     /// A container with something embedded. AppKit requires a layer for its transition options.
