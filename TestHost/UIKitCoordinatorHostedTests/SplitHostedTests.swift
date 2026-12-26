@@ -85,6 +85,37 @@ final class SplitHostedTests: HostedTestCase {
         }
     }
 
+    /// The navigation controller passes it on to the split view controller around it, which puts it
+    /// in a column.
+    func testNavigationControllerShownFromInsideAColumnBelongsToItsColumn() async throws {
+        let columnCoordinators = (0 ..< 2).map { _ in NavigationCoordinator<HostedTestRoute>(root: UIViewController()) }
+        let shownCoordinator = NavigationCoordinator<HostedTestRoute>(root: UIViewController())
+        let coordinator = SplitCoordinator<HostedTestRoute>(primary: columnCoordinators[0], secondary: columnCoordinators[1])
+        let splitViewController = coordinator.rootViewController
+        try await makeVisibleWindow(containing: splitViewController, horizontalSizeClass: .regular)
+        XCTAssertFalse(splitViewController.isCollapsed)
+
+        try await perform(.perform(NavigationTransition.show(shownCoordinator), on: columnCoordinators[1].rootViewController), on: coordinator)
+
+        XCTAssertTrue(splitViewController.viewControllers.contains(shownCoordinator.rootViewController))
+        let replacedCoordinators = columnCoordinators.filter { !splitViewController.viewControllers.contains($0.rootViewController) }
+        XCTAssertEqual(replacedCoordinators.count, 1)
+        try await waitUntil("the coordinator that was in the column is no longer a child") {
+            coordinator.performTransition(.none())
+            return replacedCoordinators.allSatisfy { !coordinator.hasChild($0) }
+        }
+
+        // Off screen the column alone says that the coordinator is still in use.
+        // `hide(_:)` needs a column style.
+        splitViewController.preferredDisplayMode = .secondaryOnly
+        let losesACoordinator = await becomesTrue(within: 0.5) {
+            coordinator.performTransition(.none())
+            return coordinator.children.count < 2
+        }
+        XCTAssertFalse(losesACoordinator)
+        XCTAssertTrue(coordinator.hasChild(shownCoordinator))
+    }
+
     // MARK: Collapsed, without a column style
 
     // UIKit hands what is to be shown over to the primary view controller, or presents it, and
