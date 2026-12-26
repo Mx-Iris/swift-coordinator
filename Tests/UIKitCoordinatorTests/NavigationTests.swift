@@ -164,6 +164,29 @@ struct NavigationTransitionTests {
         #expect(completedChanges == Array(0 ..< 30))
     }
 
+    @Test("a pop after a push that UIKit postpones waits, and pops what was pushed")
+    func popWaitsForAPostponedPush() {
+        let rootViewController = UIViewController()
+        let navigationController = SimulatedNavigationController(rootViewController: rootViewController)
+        let otherTransitionCoordinator = SimulatedTransitionCoordinator()
+        navigationController.simulatedTransitionCoordinator = otherTransitionCoordinator
+        navigationController.changeOutcome = .postponed
+        let pushedViewController = PresentationRecordingViewController()
+        let animation = ViewControllerAnimation(presentation: nil, dismissal: nil)
+        var events: [String] = []
+
+        NavigationTransition.push(pushedViewController).perform(on: navigationController, with: .default) { events.append("push") }
+        NavigationTransition.pop(animation: animation).perform(on: navigationController, with: .default) { events.append("pop") }
+        #expect(events.isEmpty)
+
+        otherTransitionCoordinator.finish()
+        #expect(events == ["push", "pop"])
+        #expect(pushedViewController.presentationCallbackCount == 1)
+        #expect(pushedViewController.transitioningDelegate === animation)
+        #expect(rootViewController.transitioningDelegate == nil)
+        #expect(navigationController.viewControllers == [rootViewController])
+    }
+
     @Test("a change completes although UIKit drops the handler that waits for its animation")
     func droppedAnimationHandlerCompletes() async {
         let navigationController = SimulatedNavigationController(rootViewController: UIViewController())

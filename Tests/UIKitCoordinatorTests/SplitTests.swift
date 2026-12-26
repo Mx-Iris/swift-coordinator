@@ -151,6 +151,29 @@ struct SplitTests {
         #expect(coordinator.children.map(ObjectIdentifier.init) == shownCoordinators.map(ObjectIdentifier.init))
     }
 
+    /// The navigation controller passes it on to the split view controller around it.
+    @Test("a navigation controller shown from inside a column belongs to the column it is put in")
+    func navigationControllerShownFromAColumnIsHeld() {
+        let columnCoordinators = (0 ..< 2).map { _ in NavigationCoordinator<TestRoute>(root: UIViewController()) }
+        let shownCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
+        let coordinator = TestSplitCoordinator(style: .unspecified)
+        coordinator.performTransition(.set(columnCoordinators))
+        // Outside both, so that it stays whichever column UIKit replaces.
+        let hostCoordinator = KeptViewCoordinator()
+        coordinator.addChild(hostCoordinator)
+
+        hostCoordinator.performTransition(.perform(NavigationTransition.show(shownCoordinator), on: columnCoordinators[0].rootViewController))
+        hostCoordinator.performTransition(.none())
+        coordinator.performTransition(.none())
+
+        let viewControllers = coordinator.rootViewController.viewControllers
+        #expect(viewControllers.contains(shownCoordinator.rootViewController))
+        #expect(shownCoordinator.parent === hostCoordinator)
+        let remainingCoordinators = columnCoordinators.filter { viewControllers.contains($0.rootViewController) }
+        #expect(remainingCoordinators.count == 1)
+        #expect(columnCoordinators.filter { $0.parent === coordinator }.map(ObjectIdentifier.init) == remainingCoordinators.map(ObjectIdentifier.init))
+    }
+
     // MARK: Coordinator
 
     @Test("the presentables initializer fills the columns of a triple-column split view")

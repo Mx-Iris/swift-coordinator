@@ -1168,6 +1168,36 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(incomingChild.view.superview === containerViewController.view)
     }
 
+    /// AppKit takes the duration of the animation from the current animation context.
+    func testTransitionToUsesTheDurationAndTimingFunctionOfTheOptions() throws {
+        let containerViewController = AnimationContextRecordingViewController()
+        let outgoingChild = TestViewController()
+        containerViewController.view.frame = NSRect(x: 0, y: 0, width: 200, height: 200)
+        // AppKit requires a layer for its transition options.
+        containerViewController.view.wantsLayer = true
+        BasicViewTransition
+            .embed(outgoingChild, in: containerViewController)
+            .perform(on: nil, in: containerViewController, with: .default, completion: nil)
+        let timingFunction = CAMediaTimingFunction(controlPoints: 0.1, 0.2, 0.3, 0.4)
+        let completion = expectation(description: "The transition completes")
+        let startTime = ProcessInfo.processInfo.systemUptime
+        var completionTime: TimeInterval?
+
+        BasicViewTransition
+            .transition(to: TestViewController(), in: containerViewController, options: .crossfade)
+            .perform(on: nil, in: containerViewController, with: TransitionOptions(animated: true, duration: 0.8, timingFunction: timingFunction)) {
+                completionTime = ProcessInfo.processInfo.systemUptime
+                completion.fulfill()
+            }
+        wait(for: [completion], timeout: 10)
+
+        XCTAssertEqual(containerViewController.recordedDuration, 0.8)
+        XCTAssertTrue(containerViewController.recordedTimingFunction === timingFunction)
+        // AppKit's own takes 0.25 seconds.
+        XCTAssertGreaterThan(try XCTUnwrap(completionTime) - startTime, 0.7)
+        XCTAssertFalse(containerViewController.children.contains(outgoingChild))
+    }
+
     /// With nothing embedded there is no `from` controller, so the transition
     /// degenerates into an embed rather than raising.
     func testTransitionToFallsBackToEmbedOnAnEmptyContainer() {
