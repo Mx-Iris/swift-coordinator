@@ -150,6 +150,20 @@ struct NavigationTransitionTests {
         #expect(pushedViewController.presentationCallbackCount == 0)
     }
 
+    @Test("changes that have to be looked at again later complete in the order they were made")
+    func laterLooksKeepTheOrder() async {
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        navigationController.changeOutcome = .refused
+        var completedChanges: [Int] = []
+
+        for changeIndex in 0 ..< 30 {
+            animatedPush(of: UIViewController()).perform(on: navigationController, with: .default) { completedChanges.append(changeIndex) }
+        }
+        await waitOnMainActor { completedChanges.count == 30 }
+
+        #expect(completedChanges == Array(0 ..< 30))
+    }
+
     @Test("a change completes although UIKit drops the handler that waits for its animation")
     func droppedAnimationHandlerCompletes() async {
         let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
