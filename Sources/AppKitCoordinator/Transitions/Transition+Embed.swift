@@ -55,6 +55,9 @@ extension Transition where ViewController: NSViewController {
     /// When the view has nothing embedded yet there is nothing to transition from, and
     /// this falls back to `embed(_:in:)`.
     ///
+    /// The `duration` of the transition options applies, their `timingFunction` does not:
+    /// AppKit has one of its own for these animations.
+    ///
     /// - Parameters:
     ///   - presentable: The presentable to transition to.
     ///   - containerView: The view to transition inside of. Its owning view controller
@@ -176,9 +179,10 @@ extension Transition where ViewController: NSViewController {
             // presentable there.
             presentable.notifyPresented(from: containerViewController)
 
-            // AppKit takes the duration and the timing function from the current animation
-            // context.
-            context.options.performWithAnimation {
+            // AppKit takes the duration from the animation group around the call, and lasts 0.6
+            // seconds without one. So there must be none unless a duration is given. The timing
+            // function is always its own.
+            TransitionOptions(animated: context.options.animated, duration: context.options.duration).performWithAnimation {
                 containerViewController.transition(
                     from: outgoingViewController,
                     to: incomingViewController,

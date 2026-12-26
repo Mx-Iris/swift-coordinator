@@ -19,7 +19,8 @@ public struct TransitionOptions: Sendable {
     ///
     /// Overrides the animation timing curve. `nil` keeps the system's default.
     ///
-    /// Honored in the same places as `duration`; UIKit transitions ignore it.
+    /// Honored in the same places as `duration`, except when switching embedded content,
+    /// for which AppKit always uses its own; UIKit transitions ignore it.
     ///
     // CAMediaTimingFunction is not annotated as Sendable, but it is immutable: its control
     // points are set at initialization and can only be read afterwards.

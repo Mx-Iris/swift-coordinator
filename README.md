@@ -303,7 +303,7 @@ Besides the shared transitions there are transitions for windows (`show`, `close
 
 `present` takes a mode: `.sheet`, `.modalWindow`, `.popover(relativeTo:of:preferredEdge:)` or `.animator(_:)`.
 
-The `duration` and `timingFunction` of `TransitionOptions` apply where AppKit hands over control of the animation: split view items, sidebars, inspectors and `.transition(to:in:options:)`. Sheets, popovers and modal windows always use the system's animation.
+The `duration` and `timingFunction` of `TransitionOptions` apply where AppKit hands over control of the animation: split view items, sidebars, inspectors and `.transition(to:in:options:)`, which uses the duration only. Sheets, popovers and modal windows always use the system's animation.
 
 ### Choosing a sheet or a modal
 
