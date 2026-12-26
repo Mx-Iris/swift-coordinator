@@ -514,7 +514,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - `.multiple(.a, .perform { … }, .b)` 按顺序执行中间的代码
    - 验收：先写第一条的测试并看到它在旧实现上失败，再改实现 → `swift test` 退出码 0
    - 证据：去掉 `holdChildren(of:)` 里计数的一行 → 退出码 1，三种协调器、两次转场、关窗五条测试失败；恢复后随步骤 3 的两次 `swift test` 通过
-5. **UIKit 基础：转场、`ViewCoordinator`、呈现、嵌入、重定向路由器** —— 改动地图 `UIKitCoordinator` 前六行
+5. **UIKit 基础：转场、`ViewCoordinator`、呈现、嵌入、重定向路由器（完成）** —— 改动地图 `UIKitCoordinator` 前六行
    - 依赖：步骤 4
    - 行为：
      - 初始路由在 `init` 返回前已执行，且不带动画
@@ -527,8 +527,8 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 宿主不在窗口里时，present 照样 completion 并记警告，`.multiple` 的下一步照常执行
      - 宿主 App 里显示窗口后，present 与 dismiss 都能完成
    - 验收：包的 scheme 以 `platform=macOS,variant=Mac Catalyst` 跑 `xcodebuild test`，再在 `TestHost` 里跑需要窗口的测试（都带 10 分钟时限） → 退出码 0
-   - 证据：
-6. **导航与分栏** —— 改动地图 `Navigation/`、`Split/`
+   - 证据：Catalyst 包测试 `-only-testing:UIKitCoordinatorTests` → 退出码 0，136 条；`TestHost` → 退出码 0，39 条，其中呈现 14 条。两者覆盖步骤 5–7
+6. **导航与分栏（完成）** —— 改动地图 `Navigation/`、`Split/`
    - 依赖：步骤 5
    - 行为：
      - 带动画的 push 在动画结束后才 completion，被推入者收到 `presented(from:)`
@@ -537,14 +537,14 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 用户通过 `delegate` 设置的导航 delegate 照常收到回调
      - `.set(_:for:)` 设置指定列，`.show(_:)` 在折叠的分栏里把该列带到前面
    - 验收：同步骤 5 的命令 → 退出码 0
-   - 证据：
-7. **标签页与分页** —— 改动地图 `Tab/`、`Page/`
+   - 证据：同步骤 5 的两次运行；窗口测试覆盖带动画的 push、返回按钮后剪枝、折叠分栏时 `.show(.secondary)`。真实手指侧滑没有自动测试，由 RV 提案在模拟器里验收
+7. **标签页与分页（完成）** —— 改动地图 `Tab/`、`Page/`
    - 依赖：步骤 5
    - 行为：
      - `.selectItem(at:)` 与 `.select(_:)` 切到对应标签
      - 分页协调器按顺序给出前后页，`loop` 时首尾相接
    - 验收：同步骤 5 的命令 → 退出码 0
-   - 证据：
+   - 证据：同步骤 5 的两次运行；窗口测试另查出「更多」里的旧协调器清不掉，修前失败、修后通过
 8. **自定义动画与交互转场** —— 改动地图 `Animations/`
    - 依赖：步骤 6
    - 行为：
@@ -554,9 +554,9 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
    - 验收：同步骤 5 的命令 → 退出码 0
    - 证据：
 
-C1. **检查点：两端都能用** —— 依赖：步骤 3、8
-   - 验收：macOS、Mac Catalyst、iOS、visionOS、tvOS 五个目标各编译一次 → 全部退出码 0；macOS 与 Catalyst 的全部测试 → 退出码 0。到这里 RV 提案可以用本地路径开始试迁
-   - 证据：
+C1. **检查点：两端都能用（完成）** —— 依赖：步骤 3、8
+   - 验收：macOS、Mac Catalyst、iOS、visionOS、tvOS 五个目标各编译一次 → 全部退出码 0；macOS 与 Catalyst 的全部测试 → 退出码 0。到这里 RV 提案可以依赖本库的功能分支开始试迁
+   - 证据：同一提交上七项：macOS 两种 trait 配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 编译 → 退出码全为 0（包测试里有一条按旧时机写的断言，改测试后重跑通过）
 
 9. **Rx 绑定合并（完成）** —— 改动地图 `RxCoordinator`
    - 依赖：步骤 5
@@ -565,16 +565,16 @@ C1. **检查点：两端都能用** —— 依赖：步骤 3、8
      - 主线程上的事件同步触发路由
    - 验收：macOS 与 Catalyst 各跑一遍 `RxCoordinatorTests` → 退出码 0
    - 证据：macOS `swift test` → 退出码 0，Catalyst `-only-testing:RxCoordinatorTests` → 退出码 0，两端各 8 条，测试本体没有平台分支
-10. **切到 Swift 6 模式** —— 改动地图 `Package.swift`
+10. **切到 Swift 6 模式（完成）** —— 改动地图 `Package.swift`
    - 依赖：步骤 9
    - 行为：所有模块在 Swift 6 模式与新包默认开关下编译，没有并发警告；行为不变
    - 验收：C1 的五个目标重编 → 退出码 0，日志里没有 `warning:`；全部测试 → 退出码 0
-   - 证据：
-11. **文档** —— 改动地图文档几行
+   - 证据：七项验证的日志里 `Sources/`、`Tests/` 下 `warning:` 为 0；`swift test` 默认 97 条、带 trait 120 条，Catalyst 151 条，全部通过
+11. **文档（完成）** —— 改动地图文档几行
    - 依赖：步骤 10
    - 行为：README 覆盖两个平台的最小示例；迁移对照表覆盖「影响」一节的全部条目；LICENSE 有两份版权声明；`CLAUDE.md` 的约束与现状一致
    - 验收：README 里的两个示例放进测试 target 编译 → 退出码 0
-   - 证据：
+   - 证据：两个示例在 `ReadmeExampleTests.swift` 里，随 macOS 与 Catalyst 的测试编译并通过；`LICENSE` 有两行版权声明
 
 C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试迁步骤
    - 验收：RV 提案用本地路径的那一步全部通过 → 试迁中发现的接口问题已改回本库，且 C1 的验收重跑通过
