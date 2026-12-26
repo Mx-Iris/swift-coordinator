@@ -145,6 +145,20 @@ final class PresentationRecordingViewCoordinator: ViewCoordinator<TestRoute, Bas
     }
 }
 
+// MARK: - Completion violations
+
+/// Runs `body` with completion violations recorded instead of asserting. `body` is
+/// synchronous, so no other test can run on the main actor in the meantime.
+@MainActor
+func recordingViolations(_ body: () -> Void) -> [CompletionGuard.Violation] {
+    var recordedViolations: [CompletionGuard.Violation] = []
+    let originalHandler = CompletionGuard.violationHandler
+    defer { CompletionGuard.violationHandler = originalHandler }
+    CompletionGuard.violationHandler = { violation, _ in recordedViolations.append(violation) }
+    body()
+    return recordedViolations
+}
+
 // MARK: - Waiting
 
 /// Gives work queued on the main actor the chance to run, until `condition` holds. For
@@ -153,6 +167,15 @@ final class PresentationRecordingViewCoordinator: ViewCoordinator<TestRoute, Bas
 func yieldToMainActor(until condition: () -> Bool) async {
     for _ in 0 ..< 1000 where !condition() {
         await Task.yield()
+    }
+}
+
+/// Like `yieldToMainActor(until:)`, for completions that follow only after a few turns of the run
+/// loop.
+@MainActor
+func waitOnMainActor(until condition: () -> Bool) async {
+    for _ in 0 ..< 500 where !condition() {
+        try? await Task.sleep(nanoseconds: 10_000_000)
     }
 }
 

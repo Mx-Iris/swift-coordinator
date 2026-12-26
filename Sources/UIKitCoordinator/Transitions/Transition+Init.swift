@@ -9,6 +9,7 @@
 #if canImport(UIKit)
 
 import UIKit
+import OSLog
 import SwiftCoordinator
 import CoordinatorSupport
 
@@ -90,6 +91,9 @@ extension Transition {
     /// Without a container that handles it, the presentable is presented as with
     /// `present(_:animation:)`.
     ///
+    /// Showing what is already on the stack of the navigation controller that would push it logs
+    /// a warning and completes, without the presentation callback.
+    ///
     public static func show(_ presentable: any ViewPresentable) -> Self {
         show(presentable, action: #selector(UIViewController.show(_:sender:))) { hostViewController, shownViewController in
             hostViewController.show(shownViewController, sender: nil)
@@ -117,24 +121,72 @@ extension Transition {
             let hostViewController = context.viewController
             // No target means UIKit would present, without a completion handler to tell
             // when, or whether, it did.
-            guard hostViewController.targetViewController(forAction: action, sender: nil) != nil else {
+            guard let containerViewController = hostViewController.targetViewController(forAction: action, sender: nil) else {
                 hostViewController.presentForTransition(presentable, animation: nil, onRoot: false, animated: context.options.animated, completion: completion)
                 return
             }
             let shownViewController = presentable.viewController
-            // Outside a window UIKit would put off an animated change, and those after it.
-            if context.options.animated, hostViewController.viewIfLoaded?.window != nil {
-                performAction(hostViewController, shownViewController)
-            } else {
-                // These methods take no `animated` argument; containers ask UIView instead.
-                UIView.performWithoutAnimation {
-                    performAction(hostViewController, shownViewController)
-                }
-            }
-            shownViewController.performAfterTransitionInProgress {
-                presentable.notifyPresented(from: hostViewController)
+            // UIKit raises an exception instead.
+            if let navigationController = containerViewController as? UINavigationController, navigationController.viewControllers.contains(shownViewController) {
+                logger.warning("Couldn't show \(String(describing: shownViewController), privacy: .public): it is already on the navigation stack.")
                 completion()
+                return
             }
+            let isInPlace: @MainActor () -> Bool = { containerViewController.hasShown(shownViewController) }
+            // Outside a window UIKit would put off an animated change, and those after it.
+            let isAnimated = context.options.animated && hostViewController.viewIfLoaded?.window != nil
+            let navigationController = containerViewController as? UINavigationController
+            let endChange = navigationController?.prepareForChange(showing: shownViewController, isAnimated: isAnimated)
+            ContainerChange.perform(
+                in: containerViewController,
+                showing: shownViewController,
+                isAnimated: isAnimated,
+                isInPlace: isInPlace,
+                completion: {
+                    endChange?()
+                    // An interactive push that was cancelled has shown nothing.
+                    if isInPlace() {
+                        if let splitViewController = containerViewController as? UISplitViewController {
+                            splitViewController.columnContents.update(with: presentable, shownIn: splitViewController)
+                        }
+                        presentable.notifyPresented(from: hostViewController)
+                    }
+                    completion()
+                },
+                change: {
+                    if isAnimated {
+                        performAction(hostViewController, shownViewController)
+                    } else {
+                        // These methods take no `animated` argument; containers ask UIView
+                        // instead.
+                        UIView.performWithoutAnimation {
+                            performAction(hostViewController, shownViewController)
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+extension UIViewController {
+    ///
+    /// Whether this container has done what `show(_:sender:)` or
+    /// `showDetailViewController(_:sender:)` asked for.
+    ///
+    /// UIKit can put it off when a navigation controller pushes: this one, or the one that shows
+    /// the columns of a collapsed split view controller. Other containers are taken to have done
+    /// it. What they do with the view controller is up to them.
+    ///
+    fileprivate func hasShown(_ viewController: UIViewController) -> Bool {
+        switch self {
+        case let navigationController as UINavigationController where !(viewController is UINavigationController):
+            // It passes a navigation controller on to the container around it.
+            navigationController.viewControllers.contains(viewController)
+        case let splitViewController as UISplitViewController where splitViewController.isCollapsed && splitViewController.viewIfLoaded?.window != nil:
+            viewController.parent != nil || viewController.presentingViewController != nil
+        default:
+            true
         }
     }
 }
@@ -155,6 +207,7 @@ extension Transition {
     public static func multiple(_ transitions: some Collection<Transition>) -> Self {
         Self(
             presentables: transitions.flatMap { $0.presentables },
+            participants: transitions.flatMap { $0.participants },
             animation: transitions.compactMap { $0.animation }.last
         ) { context, completion in
             guard let firstTransition = transitions.first else {
@@ -172,14 +225,12 @@ extension Transition {
 
     public static func route<RoutedCoordinator: Coordinating>(_ route: RoutedCoordinator.Route, on coordinator: RoutedCoordinator) -> Self {
         let transition = coordinator.prepareTransition(for: route)
-        let routedCoordinatorPresentables: [any Presentable]
-        if let routedCoordinatorPresentable = coordinator as? any Presentable {
-            routedCoordinatorPresentables = [routedCoordinatorPresentable]
-        } else {
-            routedCoordinatorPresentables = []
-        }
+        // Not what the route's transition shows: `coordinator` performs it, and those become
+        // its children.
+        let presentables = [coordinator as? any Presentable].compactMap { $0 }
         return Transition(
-            presentables: routedCoordinatorPresentables + transition.presentables,
+            presentables: presentables,
+            participants: presentables + transition.knownParticipants,
             animation: transition.animation
         ) { context, completion in
             coordinator.performTransition(transition, with: context.options) {
@@ -225,7 +276,11 @@ extension Transition {
         _ transition: TransitionType,
         on viewController: TransitionType.ViewController
     ) -> Self {
-        Self(presentables: transition.presentables, animation: transition.animation) { context, completion in
+        Self(
+            presentables: transition.presentables,
+            participants: [viewController] + transition.knownParticipants,
+            animation: transition.animation
+        ) { context, completion in
             transition.perform(on: viewController, with: context.options, completion: completion)
         }
     }

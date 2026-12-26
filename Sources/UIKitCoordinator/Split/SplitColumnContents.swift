@@ -13,32 +13,42 @@ import CoordinatorSupport
 ///
 @MainActor
 final class SplitColumnContents: NSObject {
-    private struct HeldCoordinator {
-        weak var coordinator: CoordinatorNode?
-        weak var parent: CoordinatorNode?
-    }
+    private var holds: [UISplitViewController.Column: ChildHold] = [:]
 
-    private var heldCoordinators: [UISplitViewController.Column: HeldCoordinator] = [:]
-
-    /// Holds `presentable` if it is a coordinator, and releases what was in `column` before.
-    /// Call it while a transition is adding `presentable` to the tree, so that it has a parent.
+    /// Holds `presentable` if it is a coordinator, and ends the hold on what was in `column`
+    /// before.
     func replace(_ column: UISplitViewController.Column, with presentable: (any ViewPresentable)?) {
-        let previousCoordinator = heldCoordinators.removeValue(forKey: column)
-        if let presentable, let coordinator = presentable as? CoordinatorNode, let parent = coordinator.parent {
-            _ = parent.holdChildren(of: [presentable])
-            heldCoordinators[column] = HeldCoordinator(coordinator: coordinator, parent: parent)
-        }
-        if let coordinator = previousCoordinator?.coordinator, let parent = previousCoordinator?.parent, coordinator.parent === parent {
-            parent.releaseChildren([coordinator])
-        }
+        replace([column: presentable])
     }
 
     /// Like `replace(_:with:)` for all columns, in the order of
     /// `UISplitViewController.viewControllers`.
     func replaceAll(with presentables: [any ViewPresentable]) {
-        replace(.primary, with: presentables.first)
-        replace(.supplementary, with: presentables.count > 2 ? presentables[1] : nil)
-        replace(.secondary, with: presentables.count > 1 ? presentables.last : nil)
+        replace([
+            .primary: presentables.first,
+            .supplementary: presentables.count > 2 ? presentables[1] : nil,
+            .secondary: presentables.count > 1 ? presentables.last : nil,
+        ])
+    }
+
+    /// Follows a change UIKit has made by itself, for `show(_:sender:)` or
+    /// `showDetailViewController(_:sender:)`: replaces what was in the column where `presentable`
+    /// is now, if it is in one.
+    func update(with presentable: any ViewPresentable, shownIn splitViewController: UISplitViewController) {
+        guard let column = splitViewController.column(showing: presentable.viewController) else { return }
+        replace(column, with: presentable)
+    }
+
+    private func replace(_ presentables: [UISplitViewController.Column: (any ViewPresentable)?]) {
+        let previousHolds = presentables.keys.compactMap { holds.removeValue(forKey: $0) }
+        for (column, presentable) in presentables {
+            guard let coordinator = presentable as? CoordinatorNode else { continue }
+            holds[column] = ChildHold(on: [coordinator])
+        }
+        // Last, because a coordinator can have moved to another column, or stayed in its own.
+        for previousHold in previousHolds {
+            previousHold.end()
+        }
     }
 }
 
@@ -52,6 +62,21 @@ extension UISplitViewController {
         let columnContents = SplitColumnContents()
         objc_setAssociatedObject(self, &Self.columnContentsAssociationKey, columnContents, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return columnContents
+    }
+
+    /// The column that `viewController` has been put in, whether or not it is visible.
+    fileprivate func column(showing viewController: UIViewController) -> Column? {
+        // UIKit raises an exception for columns in the other styles.
+        if style == .doubleColumn || style == .tripleColumn {
+            let columns: [Column] = style == .tripleColumn ? [.primary, .supplementary, .secondary] : [.primary, .secondary]
+            return columns.first { self.viewController(for: $0) === viewController }
+        }
+        if viewControllers.first === viewController { return .primary }
+        if viewControllers.last === viewController { return .secondary }
+        // Collapsed, the detail is on the stack of the primary view controller, and becomes the
+        // secondary one when the split view controller expands.
+        let primaryNavigationController = viewControllers.first as? UINavigationController
+        return primaryNavigationController?.viewControllers.contains(viewController) == true ? .secondary : nil
     }
 }
 

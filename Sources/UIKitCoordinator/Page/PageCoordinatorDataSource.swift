@@ -25,6 +25,10 @@ open class PageCoordinatorDataSource: NSObject, UIPageViewControllerDataSource {
     /// Can be changed at any time. Perform a `set(_:_:direction:)` transition afterwards, so
     /// that the page view controller asks for the neighbors of the shown page again.
     ///
+    /// The coordinator of a page added here is not a child of the `PageCoordinator` yet, unless
+    /// that transition shows it: only a view controller is known. Call `addChild(_:)` with it
+    /// before the transition. From then on it stays a child for as long as its page is here.
+    ///
     open var pages: [UIViewController]
 
     /// Whether the user can go on from the last page to the first one, and back.

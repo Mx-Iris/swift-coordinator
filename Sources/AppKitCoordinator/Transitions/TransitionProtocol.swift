@@ -8,7 +8,7 @@ public protocol TransitionProtocol {
     associatedtype ViewController
 
     /// What the transition shows to the user. Coordinators among them become children
-    /// of the coordinator performing the transition.
+    /// of the coordinator performing the transition, unless they have a parent already.
     var presentables: [any Presentable] { get }
 
     func perform(on windowController: WindowController?, in viewController: ViewController?, with options: TransitionOptions, completion: PresentationHandler?)

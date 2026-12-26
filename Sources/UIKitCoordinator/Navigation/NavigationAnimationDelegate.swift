@@ -22,6 +22,13 @@ import CoordinatorSupport
 /// interactive pop succeeds, subclass it and set an instance as the navigation controller's
 /// delegate before creating the coordinator.
 ///
+/// UIKit refuses its own gestures for swiping back while the delegate implements the method that
+/// provides animations, even if that returns `nil`. So this class claims the method only when
+/// an animation may be needed: during a transition with a custom one, while the top view
+/// controller has one for its dismissal, or when the coordinator's `delegate` or a subclass
+/// implements the method. A `transitioningDelegate` you set yourself is therefore not used for a
+/// view controller that you push without a transition.
+///
 @MainActor
 open class NavigationAnimationDelegate: NSObject {
     nonisolated(unsafe) private static var associationKey: UInt8 = 0
@@ -45,9 +52,24 @@ open class NavigationAnimationDelegate: NSObject {
     /// The coordinators whose root view controller is the navigation controller.
     private let coordinators = NSHashTable<CoordinatorNode>.weakObjects()
 
-    /// Whether UIKit was last given an animation of the application's. It then refuses its own
-    /// pop gestures until it has performed a transition with an animation of its own.
+    /// Whether UIKit was last given an animation of the application's. If that is interruptible,
+    /// UIKit refuses its own pop gestures until it has performed a transition with an animation
+    /// of its own.
     private var hasProvidedAnimation = false
+
+    /// Animated changes in progress that need the method that provides animations.
+    private var changesNeedingAnimationMethodCount = 0
+
+    /// Whether UIKit has been told that this object implements the method that provides
+    /// animations. `responds(to:)`, which is not isolated, reads it, and only the main actor
+    /// writes it.
+    nonisolated(unsafe) private var isAnimationMethodClaimed = false
+
+    nonisolated private static let animationSelector = #selector(NavigationAnimationDelegate.navigationController(_:animationControllerFor:from:to:))
+
+    /// Whether a subclass provides animations itself.
+    private lazy var isAnimationMethodOverridden = type(of: self).instanceMethod(for: Self.animationSelector)
+        != NavigationAnimationDelegate.instanceMethod(for: Self.animationSelector)
 
     #if !os(tvOS)
     private var popGestureHandlers: [InteractivePopGestureHandler] = []
@@ -62,13 +84,71 @@ open class NavigationAnimationDelegate: NSObject {
         get { forwardingDelegate }
         set {
             forwardingDelegate = newValue
-            // A navigation controller asks its delegate once, when it is set, which methods it
-            // implements, and ignores being given the same one again.
-            if let navigationController, navigationController.delegate === self {
-                navigationController.delegate = nil
-                navigationController.delegate = self
-            }
+            isAnimationMethodClaimed = isAnimationMethodNeeded
+            announceMethods()
         }
+    }
+
+    /// Makes the navigation controller find out which methods this object implements. It asks its
+    /// delegate once, when it is set, and ignores being given the same one again. A transition in
+    /// progress is not affected.
+    private func announceMethods() {
+        guard let navigationController, navigationController.delegate === self else { return }
+        navigationController.delegate = nil
+        navigationController.delegate = self
+        #if !os(tvOS)
+        // Without a view it has no gesture recognizers yet.
+        if navigationController.isViewLoaded {
+            updatePopGestures()
+        }
+        #endif
+    }
+
+    // MARK: Claiming the animation method
+
+    private var isAnimationMethodNeeded: Bool {
+        changesNeedingAnimationMethodCount > 0
+            || isAnimationMethodOverridden
+            || forwardingDelegate?.responds(to: Self.animationSelector) == true
+            || navigationController?.topViewController?.customDismissalAnimation != nil
+    }
+
+    private func updateAnimationMethodClaim() {
+        let isNeeded = isAnimationMethodNeeded
+        guard isNeeded != isAnimationMethodClaimed else { return }
+        isAnimationMethodClaimed = isNeeded
+        announceMethods()
+    }
+
+    ///
+    /// Call right before a change of the stack, with the view controller that will be on top if
+    /// the change shows one, and call the returned closure once the change has ended.
+    ///
+    /// UIKit can ask for the animation much later than in the call that changes the stack: in the
+    /// next layout pass, or after a transition in progress has ended. The method stays claimed
+    /// until then.
+    ///
+    func prepareForChange(showing shownViewController: UIViewController?, isAnimated: Bool) -> @MainActor () -> Void {
+        guard let navigationController else { return {} }
+        guard isAnimated,
+              shownViewController?.customPresentationAnimation(in: navigationController) != nil
+                || navigationController.topViewController?.customDismissalAnimation != nil
+        else {
+            return { self.updateAnimationMethodClaimAfterChange() }
+        }
+        changesNeedingAnimationMethodCount += 1
+        updateAnimationMethodClaim()
+        return {
+            self.changesNeedingAnimationMethodCount -= 1
+            self.updateAnimationMethodClaimAfterChange()
+        }
+    }
+
+    /// Leaves the claim alone while another transition is in progress, such as a pop with the
+    /// back button: UIKit may not have asked for its animation yet. `didShow` follows then.
+    private func updateAnimationMethodClaimAfterChange() {
+        guard isAnimationMethodNeeded || navigationController?.transitionCoordinator == nil else { return }
+        updateAnimationMethodClaim()
     }
 
     // MARK: Attaching
@@ -86,6 +166,11 @@ open class NavigationAnimationDelegate: NSObject {
         if let previousDelegate = navigationController.delegate, previousDelegate !== self {
             forwardingDelegate = previousDelegate
         }
+        isAnimationMethodClaimed = isAnimationMethodNeeded
+        if navigationController.delegate === self {
+            // Asked before it was attached.
+            navigationController.delegate = nil
+        }
         navigationController.delegate = self
         // The navigation controller references its delegate weakly, but can outlive the
         // coordinator. Its pop gestures must not lose their handler then.
@@ -102,16 +187,16 @@ open class NavigationAnimationDelegate: NSObject {
 
     /// The animation for popping the top view controller, if a transition has set one.
     var popAnimation: (any TransitionAnimation)? {
-        guard let topViewController = navigationController?.topViewController else { return nil }
-        return topViewController.transitioningDelegate?.animationController?(forDismissed: topViewController) as? any TransitionAnimation
+        navigationController?.topViewController?.customDismissalAnimation as? any TransitionAnimation
     }
 
     #if !os(tvOS)
     ///
-    /// Takes over UIKit's pop gestures when they would not do the right thing, which is to
-    /// perform the application's animation, or to begin at all after one was performed.
-    /// Otherwise leaves them to UIKit, whose handling knows more: how to resolve conflicts
-    /// with scroll views, for example.
+    /// Takes over UIKit's pop gestures when they would not do the right thing: perform the
+    /// application's animation, or begin at all, which UIKit refuses while the animation method
+    /// is claimed and after an interruptible animation of the application's. Otherwise leaves
+    /// them to UIKit, whose handling knows more: how to resolve conflicts with scroll views, for
+    /// example.
     ///
     private func updatePopGestures() {
         guard let navigationController else { return }
@@ -123,7 +208,7 @@ open class NavigationAnimationDelegate: NSObject {
         for popGestureRecognizer in popGestureRecognizers where !popGestureHandlers.contains(where: { $0.gestureRecognizer === popGestureRecognizer }) {
             popGestureHandlers.append(InteractivePopGestureHandler(gestureRecognizer: popGestureRecognizer, animationDelegate: self))
         }
-        let isHandlingNeeded = hasProvidedAnimation || popAnimation != nil
+        let isHandlingNeeded = isAnimationMethodClaimed || hasProvidedAnimation || popAnimation != nil
         for popGestureHandler in popGestureHandlers {
             if isHandlingNeeded {
                 popGestureHandler.takeOver()
@@ -162,6 +247,10 @@ extension NavigationAnimationDelegate: UINavigationControllerDelegate {
     ) {
         // Not attached yet when the application set this delegate itself.
         attach(to: navigationController)
+        // Otherwise another change is under way already, and reported in turn.
+        if viewController === navigationController.topViewController {
+            updateAnimationMethodClaim()
+        }
         #if !os(tvOS)
         updatePopGestures()
         #endif
@@ -229,17 +318,45 @@ extension NavigationAnimationDelegate: UINavigationControllerDelegate {
     public func navigationControllerPreferredInterfaceOrientationForPresentation(_ navigationController: UINavigationController) -> UIInterfaceOrientation {
         delegate?.navigationControllerPreferredInterfaceOrientationForPresentation?(navigationController) ?? .portrait
     }
+    #endif
 
     nonisolated open override func responds(to selector: Selector!) -> Bool {
         switch selector {
+        case Self.animationSelector:
+            return isAnimationMethodClaimed
+        #if !os(tvOS)
         case #selector(NavigationAnimationDelegate.navigationControllerSupportedInterfaceOrientations(_:)),
              #selector(NavigationAnimationDelegate.navigationControllerPreferredInterfaceOrientationForPresentation(_:)):
             return forwardingDelegate?.responds(to: selector) ?? false
+        #endif
         default:
             return super.responds(to: selector)
         }
     }
-    #endif
+}
+
+extension UIViewController {
+    /// The animation for dismissing or popping this view controller, unless it is UIKit's own.
+    fileprivate var customDismissalAnimation: (any UIViewControllerAnimatedTransitioning)? {
+        transitioningDelegate?.animationController?(forDismissed: self)
+    }
+
+    /// The animation for pushing this view controller, unless it is UIKit's own.
+    fileprivate func customPresentationAnimation(in navigationController: UINavigationController) -> (any UIViewControllerAnimatedTransitioning)? {
+        transitioningDelegate?.animationController?(
+            forPresented: self,
+            presenting: navigationController,
+            source: navigationController.topViewController ?? navigationController
+        )
+    }
+}
+
+extension UINavigationController {
+    /// See `NavigationAnimationDelegate.prepareForChange(showing:isAnimated:)`.
+    func prepareForChange(showing viewController: UIViewController?, isAnimated: Bool) -> @MainActor () -> Void {
+        guard let animationDelegate = delegate as? NavigationAnimationDelegate else { return {} }
+        return animationDelegate.prepareForChange(showing: viewController, isAnimated: isAnimated)
+    }
 }
 
 #if !os(tvOS)

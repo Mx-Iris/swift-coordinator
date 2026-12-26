@@ -111,13 +111,25 @@ final class InteractiveTransition {
         }
     }
 
+    /// Whether the animation still has the interaction controller of this transition.
+    ///
+    /// It has none any more, or the one of a later transition with the same animation, once this
+    /// one has ended or the application has cleaned the animation up.
+    private var hasInteractionController: Bool {
+        interactionController != nil && animation?.interactionController === interactionController
+    }
+
+    /// Moves the transition to `progress`, from 0 to 1.
+    func updateInteraction(_ progress: CGFloat) {
+        guard hasInteractionController else { return }
+        interactionController?.update(progress)
+    }
+
     /// Lets the transition run to its end. One that has not begun yet will not be interactive.
     func finishInteraction() {
-        // Without an interaction controller the transition has ended already, or was never
-        // interactive.
-        guard let animation, let interactionController = animation.interactionController else { return }
-        interactionController.finish()
-        animation.cleanup()
+        guard hasInteractionController else { return }
+        interactionController?.finish()
+        animation?.cleanup()
     }
 
     ///
@@ -125,15 +137,15 @@ final class InteractiveTransition {
     /// begun yet is taken back as soon as it begins.
     ///
     func cancelInteraction() {
-        guard !hasEnded, let animation, let interactionController, animation.interactionController === interactionController else { return }
+        guard !hasEnded, hasInteractionController else { return }
         observeTransitionInProgress()
         guard hasInteractionBegun else {
             cancelOnceInteractionBegins()
             return
         }
         guard transitionCoordinator?.isInteractive == true else { return }
-        interactionController.cancel()
-        animation.cleanup()
+        interactionController?.cancel()
+        animation?.cleanup()
     }
 
     ///

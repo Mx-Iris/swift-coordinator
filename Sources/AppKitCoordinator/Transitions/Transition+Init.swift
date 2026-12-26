@@ -91,13 +91,10 @@ extension Transition {
 
     public static func route<RoutedCoordinator: Coordinating>(_ route: RoutedCoordinator.Route, on coordinator: RoutedCoordinator) -> Self {
         let transition = coordinator.prepareTransition(for: route)
-        let routedCoordinatorPresentables: [any Presentable]
-        if let routedCoordinatorPresentable = coordinator as? any Presentable {
-            routedCoordinatorPresentables = [routedCoordinatorPresentable]
-        } else {
-            routedCoordinatorPresentables = []
-        }
-        return Transition(presentables: routedCoordinatorPresentables + transition.presentables) { context, completion in
+        // Not what the route's transition shows: `coordinator` performs it, and those become
+        // its children.
+        let presentables = [coordinator as? any Presentable].compactMap { $0 }
+        return Transition(presentables: presentables) { context, completion in
             coordinator.performTransition(transition, with: context.options) {
                 completion()
                 coordinator.finishTransition(for: route)

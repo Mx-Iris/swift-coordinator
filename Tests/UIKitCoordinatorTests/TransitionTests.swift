@@ -9,17 +9,6 @@ import UIKitCoordinator
 struct TransitionTests {
     // MARK: Completion discipline
 
-    /// Runs `body` with completion violations recorded instead of asserting. `body` is
-    /// synchronous, so no other test can run on the main actor in the meantime.
-    private func recordingViolations(_ body: () -> Void) -> [CompletionGuard.Violation] {
-        var recordedViolations: [CompletionGuard.Violation] = []
-        let originalHandler = CompletionGuard.violationHandler
-        defer { CompletionGuard.violationHandler = originalHandler }
-        CompletionGuard.violationHandler = { violation, _ in recordedViolations.append(violation) }
-        body()
-        return recordedViolations
-    }
-
     @Test("a completion that is never called is reported")
     func droppedCompletionIsReported() {
         let violations = recordingViolations {

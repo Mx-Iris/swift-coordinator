@@ -85,6 +85,72 @@ struct SplitTests {
         #expect(coordinator.children.isEmpty)
     }
 
+    @Test("a coordinator that was removed and set again stays a child")
+    func coordinatorSetAgainAfterRemovalIsKept() {
+        let coordinator = TestSplitCoordinator()
+        let childCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
+        coordinator.performTransition(.set(childCoordinator, for: .secondary))
+        coordinator.removeChild(childCoordinator)
+
+        coordinator.performTransition(.set(childCoordinator, for: .secondary))
+        coordinator.performTransition(.none())
+
+        #expect(coordinator.children.first === childCoordinator)
+    }
+
+    @Test("a coordinator put in a column by a route of another coordinator belongs to the split coordinator")
+    func coordinatorSetThroughARouteKeepsItsSubtree() {
+        let childCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
+        let grandchildCoordinator = KeptViewCoordinator()
+        childCoordinator.addChild(grandchildCoordinator)
+        let coordinator = TestSplitCoordinator { .set(childCoordinator, for: .secondary) }
+        let outerCoordinator = TestViewCoordinator()
+        outerCoordinator.rootViewController.addChild(coordinator.rootViewController)
+
+        outerCoordinator.performTransition(.route(.next, on: coordinator))
+        outerCoordinator.performTransition(.none())
+
+        #expect(outerCoordinator.children.map(ObjectIdentifier.init) == [ObjectIdentifier(coordinator)])
+        #expect(childCoordinator.parent === coordinator)
+        #expect(childCoordinator.children.first === grandchildCoordinator)
+    }
+
+    @Test("showDetail replaces what the secondary column holds", arguments: [UISplitViewController.Style.unspecified, .doubleColumn])
+    func showDetailReplacesTheSecondaryCoordinator(style: UISplitViewController.Style) {
+        let primaryCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
+        let firstCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
+        let secondCoordinator = NavigationCoordinator<TestRoute>(root: UIViewController())
+        let coordinator = TestSplitCoordinator(style: style)
+        if style == .unspecified {
+            coordinator.performTransition(.set([primaryCoordinator, firstCoordinator]))
+        } else {
+            coordinator.performTransition(.multiple(.set(primaryCoordinator, for: .primary), .set(firstCoordinator, for: .secondary)))
+        }
+
+        coordinator.performTransition(.showDetail(secondCoordinator))
+        coordinator.performTransition(.none())
+
+        #expect(coordinator.rootViewController.viewControllers.last === secondCoordinator.rootViewController)
+        #expect(coordinator.children.map(ObjectIdentifier.init) == [primaryCoordinator, secondCoordinator].map(ObjectIdentifier.init))
+    }
+
+    /// UIKit decides which of the two columns `show(_:sender:)` changes.
+    @Test("show replaces what the column it changes holds")
+    func showReplacesTheCoordinatorInTheColumn() {
+        let coordinators = (0 ..< 3).map { _ in NavigationCoordinator<TestRoute>(root: UIViewController()) }
+        let coordinator = TestSplitCoordinator(style: .unspecified)
+        coordinator.performTransition(.set([coordinators[0], coordinators[1]]))
+
+        coordinator.performTransition(SplitTransition.show(coordinators[2]))
+        coordinator.performTransition(.none())
+
+        let viewControllers = coordinator.rootViewController.viewControllers
+        #expect(viewControllers.count == 2)
+        #expect(viewControllers.contains(coordinators[2].rootViewController))
+        let shownCoordinators = coordinators.filter { viewControllers.contains($0.rootViewController) }
+        #expect(coordinator.children.map(ObjectIdentifier.init) == shownCoordinators.map(ObjectIdentifier.init))
+    }
+
     // MARK: Coordinator
 
     @Test("the presentables initializer fills the columns of a triple-column split view")
@@ -120,12 +186,16 @@ struct SplitTests {
 
 @MainActor
 private final class TestSplitCoordinator: SplitCoordinator<TestRoute> {
-    init() {
-        super.init(rootViewController: UISplitViewController(style: .doubleColumn), initialRoute: nil)
+    private let transitionProvider: @MainActor () -> SplitTransition
+
+    init(style: UISplitViewController.Style = .doubleColumn, transitionProvider: @escaping @MainActor () -> SplitTransition = { .none() }) {
+        self.transitionProvider = transitionProvider
+        let rootViewController = style == .unspecified ? UISplitViewController() : UISplitViewController(style: style)
+        super.init(rootViewController: rootViewController, initialRoute: nil)
     }
 
     override func prepareTransition(for route: TestRoute) -> SplitTransition {
-        .none()
+        transitionProvider()
     }
 }
 

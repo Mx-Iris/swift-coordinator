@@ -28,9 +28,9 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
 
     open override func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        let heldChildren = holdChildren(of: transition.presentables)
+        let childHold = holdChildren(of: transition.presentables)
         transition.perform(on: nil, in: rootViewController, with: options) { [weak self] in
-            self?.releaseChildren(heldChildren)
+            childHold.end()
             self?.removeChildrenIfNeeded()
             completion?()
         }

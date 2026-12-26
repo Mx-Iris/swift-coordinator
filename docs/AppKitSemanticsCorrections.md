@@ -61,6 +61,8 @@ after  swap: outgoing.presentedViewControllers = ["sheetOfOutgoing"]
 
 **修法。** 三行换成一行 `previousRoot?.dismiss(toRoot: true, completion: nil)`，用库里已有的递归关闭。
 
+**后续修正。** 关闭要放在换根**之前**：新根可能正是旧根呈现出来的内容。放在之后，弹出窗口（popover）关闭时会把内容的视图从它当时所在的窗口里取走，也就是把刚换上的新根取走，窗口变空；sheet 与模态窗口两种顺序都没问题。`testSetRootOfAPopoverOfTheOutgoingRootKeepsItOnScreen` 固定这一条。
+
 ## 三、`PresentationMode.transition` 一用就崩
 
 **问题。** 这个呈现模式无法使用，会直接抛异常：

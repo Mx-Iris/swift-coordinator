@@ -9,7 +9,7 @@ The library needs macOS 12, iOS 15, tvOS 15, Mac Catalyst 15 or visionOS 1, and 
 
 ## From CocoaCoordinator
 
-Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everything deprecated there does not exist here, and the warnings name the replacements. After that, only the first four rows of the table are left to do.
+Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everything deprecated there does not exist here, and the warnings name the replacements. After that, only the first six rows of the table are left to do. CocoaCoordinator has no warnings for those.
 
 | CocoaCoordinator | swift-coordinator |
 |---|---|
@@ -17,9 +17,10 @@ Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everyt
 | `import CocoaCoordinator` | `import AppKitCoordinator`, or `import SwiftCoordinator` in code that only uses routes and routers |
 | `import RxCocoaCoordinator` | `import RxCoordinator` |
 | `parent` and `children` as `any Coordinating` | `CoordinatorNode` |
+| `ReactiveCoordinator<Route, Transition>` and its `base` | `ReactiveCoordinator<Route>`. `base` is not public any more; keep the coordinator itself |
+| `TransitionContext`, `ContextPresentationHandler` | No replacement. Use `PresentationHandler` |
 | `contextTrigger(_:with:completion:)` | `trigger(_:with:completion:)` |
 | A router that implements `contextTrigger` | Implement `trigger(_:with:completion:)`. Its completion takes no argument |
-| `TransitionContext`, `ContextPresentationHandler` | No replacement. Use `PresentationHandler` |
 | `mode: .asSheet`, `.asModalWindow` | `mode: .sheet`, `.modalWindow` |
 | `mode: .asPopover(relativeToRect:ofView:preferredEdge:behavior:)` | `mode: .popover(relativeTo:of:preferredEdge:behavior:)` |
 | `mode: .animator(animator:)` | `mode: .animator(_:)` |
@@ -40,6 +41,7 @@ Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everyt
 ### What behaves differently
 
 - **A child is kept while a transition is about to show it.** Before, another route that finished in the meantime could remove it.
+- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children; before, it was in the `children` of both. A transition does not move a coordinator that has a parent already, and `.route(_:on:)` no longer adds what the route shows to the coordinator performing it, only to the one it hands over to.
 - **Routes are not isolated to the main actor.** `Routable` requires only `Sendable`, so the `Equatable` and `Codable` conformances of a route work on any thread.
 - **Completion handlers are isolated to the main actor.** `PresentationHandler` is `@MainActor () -> Void`.
 - **Saved window state is not carried over.** With the `StateRestoration` trait, the names in the archive have changed. Windows saved by a version of your app built with CocoaCoordinator are not restored on the first launch after the update.
@@ -132,6 +134,7 @@ case .openArticle(let identifier):
   - whatever `prepareTransition(for:)` uses must be set up before `super.init`;
   - `completeTransition(for:)` is called for it, which XCoordinator did not do.
 - **Children are added before a transition, not after it**, and are not removed while it runs. In `prepareTransition(for:)` they are not children yet; in the transition's closure they are.
+- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. A transition leaves a coordinator that has a parent already where it is.
 - **A transition completes even when UIKit refuses to present.** XCoordinator never called the completion then, and the rest of a `.multiple` chain did not run. Now a warning is logged and the chain goes on. `presented(from:)` is not called.
 - **`presented(from:)` is called again after a push and a present**, as in XCoordinator 2.x. It arrives before the transition's completion. If you worked around the missing call, remove the workaround.
 - **View controllers have to ask for `presented(from:)`.** Declare `PresentationObserving` on the view controller. Coordinators keep overriding the method.
@@ -140,6 +143,7 @@ case .openArticle(let identifier):
 - **Outside a window, changes to a navigation stack or to pages are not animated.** UIKit would otherwise put them off until the view controller is in a window.
 - **`removeChild(_:)` compares identity.** XCoordinator compared view controllers, so it also removed other children with the same one. It no longer removes any other children that have left the screen; call `removeChildrenIfNeeded()` for that.
 - **Coordinators that share a navigation controller** share one `delegate`, too. The child stays until you call `removeFromParent()`.
+- **An animation needs a transition.** Pushing a view controller on the navigation controller yourself uses UIKit's animation, even if you set a `ViewControllerAnimation` as its `transitioningDelegate`. Popping it uses the dismissal animation in any case. Keeping the delegate ready for such a push would disable UIKit's gestures for swiping back.
 - **The velocity needed to swipe back** depends on the width of the navigation controller's view, not on the width of the screen.
 
 ## `Transition<…>` inside a coordinator

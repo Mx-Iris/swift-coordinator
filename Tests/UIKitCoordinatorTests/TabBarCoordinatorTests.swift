@@ -131,8 +131,10 @@ struct TabBarCoordinatorTests {
     func animatedChangeWaitsForTheTransition() {
         let tabBarController = SimulatedTransitionTabBarController()
         tabBarController.setViewControllers([firstTab, secondTab], animated: false)
+        // Another transition's, still in progress when the change starts its own.
+        tabBarController.simulatedTransitionCoordinator = SimulatedTransitionCoordinator()
         let transitionInProgress = SimulatedTransitionCoordinator()
-        tabBarController.simulatedTransitionCoordinator = transitionInProgress
+        tabBarController.transitionCoordinatorOfNextSelection = transitionInProgress
         var completionCount = 0
 
         TabBarTransition.selectItem(at: 1).perform(on: tabBarController, with: .default) { completionCount += 1 }
@@ -140,6 +142,21 @@ struct TabBarCoordinatorTests {
         #expect(completionCount == 0)
 
         transitionInProgress.finish()
+        #expect(completionCount == 1)
+    }
+
+    @Test("an animated change that starts no transition does not wait for another one's")
+    func changeDoesNotWaitForAnotherTransition() {
+        let tabBarController = SimulatedTransitionTabBarController()
+        tabBarController.setViewControllers([firstTab, secondTab], animated: false)
+        let otherTransitionCoordinator = SimulatedTransitionCoordinator()
+        tabBarController.simulatedTransitionCoordinator = otherTransitionCoordinator
+        var completionCount = 0
+
+        TabBarTransition.selectItem(at: 1).perform(on: tabBarController, with: .default) { completionCount += 1 }
+        #expect(completionCount == 1)
+
+        otherTransitionCoordinator.finish()
         #expect(completionCount == 1)
     }
 
@@ -341,6 +358,9 @@ private final class TestTabBarCoordinator: TabBarCoordinator<TestRoute> {
 private final class SimulatedTransitionTabBarController: UITabBarController {
     var simulatedTransitionCoordinator: SimulatedTransitionCoordinator?
 
+    /// The transition that selecting a tab starts.
+    var transitionCoordinatorOfNextSelection: SimulatedTransitionCoordinator?
+
     /// Whether UIView animations were enabled, for each time a tab was selected by index.
     var animationsEnabledDuringSelections: [Bool] = []
 
@@ -351,6 +371,9 @@ private final class SimulatedTransitionTabBarController: UITabBarController {
         set {
             animationsEnabledDuringSelections.append(UIView.areAnimationsEnabled)
             super.selectedIndex = newValue
+            guard let nextTransitionCoordinator = transitionCoordinatorOfNextSelection else { return }
+            transitionCoordinatorOfNextSelection = nil
+            simulatedTransitionCoordinator = nextTransitionCoordinator
         }
     }
 }

@@ -133,6 +133,36 @@ final class InteractiveTransitionHostedTests: HostedTestCase {
         }
     }
 
+    // MARK: In another coordinator
+
+    /// Its transition is between two view controllers that the coordinator with the gesture does
+    /// not know: UIKit presents from the topmost one.
+    func testCancelledPresentationByARoutedCoordinatorIsNotReported() async throws {
+        let routedCoordinator = InteractiveViewCoordinator()
+        try await makeVisibleWindow(rootViewController: routedCoordinator.rootViewController)
+        let lowerCoordinator = RecordingViewCoordinator()
+        // Keeps the view below in the window.
+        lowerCoordinator.rootViewController.modalPresentationStyle = .overFullScreen
+        try await perform(.present(lowerCoordinator), on: routedCoordinator)
+        let shownCoordinator = RecordingViewCoordinator()
+        shownCoordinator.useFullScreenPresentation()
+        let animation = ViewControllerAnimation(presentation: makeInteractiveAnimation(), dismissal: nil)
+        routedCoordinator.transitionProvider = { .present(shownCoordinator, animation: animation) }
+        let coordinator = InteractiveViewCoordinator()
+        coordinator.transitionProvider = { .route(.next, on: routedCoordinator) }
+        let gestureRecognizer = SimulatedGestureRecognizer()
+        let completionProbe = CompletionProbe()
+        coordinator.registerSimulatedGesture(gestureRecognizer, shouldFinish: false, completionProbe: completionProbe)
+
+        try await driveHalfway(gestureRecognizer, of: shownCoordinator.rootViewController)
+        gestureRecognizer.send(.ended)
+
+        try await waitForSingleCompletion(completionProbe)
+        XCTAssertEqual(coordinator.reportedRoutes, [])
+        XCTAssertEqual(shownCoordinator.presentationCallbackCount, 0)
+        XCTAssertTrue(routedCoordinator.rootViewController.presentedViewController === lowerCoordinator.rootViewController)
+    }
+
     // MARK: Interruptible animations
 
     func testInterruptibleAnimationIsReusedForInteractivePushes() async throws {

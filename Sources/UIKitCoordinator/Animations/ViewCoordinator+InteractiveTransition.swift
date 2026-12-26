@@ -24,6 +24,10 @@ extension ViewCoordinator {
     /// The route is reported to `completeTransition(for:)` and to `completedRoutes()` as if it
     /// had been triggered, unless the transition is cancelled.
     ///
+    /// Cancelling takes back only the step the gesture drives. When that is a step of a
+    /// `.multiple` chain, the steps before it are not taken back, and those after it are still
+    /// performed.
+    ///
     /// The registration lasts until `unregisterInteractiveTransitions(triggeredBy:)`, or as long
     /// as the coordinator and the gesture recognizer exist. It retains the closures, but keeps
     /// neither of the two alive. A closure that uses the coordinator must capture it weakly.
@@ -52,7 +56,7 @@ extension ViewCoordinator {
                 case .began:
                     interactiveTransition = startTransition()
                 case .changed:
-                    interactiveTransition?.animation?.interactionController?.update(progress(recognizer))
+                    interactiveTransition?.updateInteraction(progress(recognizer))
                 case .ended, .cancelled, .failed:
                     if recognizer.state == .ended, shouldFinish(recognizer) {
                         interactiveTransition?.finishInteraction()
@@ -149,12 +153,12 @@ extension ViewCoordinator {
     private func startInteractiveTransition(for route: Route, completion: PresentationHandler?) -> InteractiveTransition {
         let transition = prepareTransition(for: route)
         transition.animation?.start()
-        // A transition can take place in a presentable instead, for example in the coordinator
-        // that `.route(_:on:)` hands over to.
-        let presentableViewControllers = transition.presentables.compactMap { ($0 as? any ViewPresentable)?.viewController }
+        // A transition can take place in one of its participants instead, for example in the
+        // coordinator that `.route(_:on:)` hands over to.
+        let participantViewControllers = transition.knownParticipants.compactMap { ($0 as? any ViewPresentable)?.viewController }
         let interactiveTransition = InteractiveTransition(
             animation: transition.animation,
-            viewControllers: [rootViewController] + presentableViewControllers
+            viewControllers: [rootViewController] + participantViewControllers
         )
         // Strong on purpose, see `performTransition(_:with:completion:)`.
         performTransition(transition, with: TransitionOptions(animated: true)) {

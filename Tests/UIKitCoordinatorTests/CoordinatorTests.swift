@@ -174,6 +174,53 @@ struct ViewCoordinatorTests {
         #expect(parentCoordinator.children.isEmpty)
     }
 
+    @Test("a transition that ends after its child was removed keeps the hold of a later transition")
+    func laterTransitionKeepsItsHold() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let firstDriver = ManualTransitionDriver()
+        let secondDriver = ManualTransitionDriver()
+        parentCoordinator.performTransition(firstDriver.makeTransition(presenting: [childCoordinator]))
+        parentCoordinator.removeChild(childCoordinator)
+        parentCoordinator.performTransition(secondDriver.makeTransition(presenting: [childCoordinator]))
+
+        firstDriver.finish()
+        #expect(parentCoordinator.children.first === childCoordinator)
+
+        secondDriver.finish()
+        #expect(parentCoordinator.children.isEmpty)
+    }
+
+    @Test("a transition that drops its completion does not hold its child forever")
+    func abandonedTransitionReleasesItsChild() {
+        let parentCoordinator = TestViewCoordinator()
+        let violations = recordingViolations {
+            parentCoordinator.performTransition(BasicViewTransition(presentables: [TestViewCoordinator()]) { _, _ in })
+        }
+        #expect(violations == [.droppedWithoutCalling])
+
+        parentCoordinator.trigger(.next)
+
+        #expect(parentCoordinator.children.isEmpty)
+    }
+
+    @Test("a child that another coordinator's transition is about to show stays with its parent until then")
+    func childHeldByAnotherCoordinatorsTransition() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        parentCoordinator.addChild(childCoordinator)
+        let otherCoordinator = TestViewCoordinator()
+        let driver = ManualTransitionDriver()
+        otherCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+
+        parentCoordinator.trigger(.next)
+        #expect(parentCoordinator.children.first === childCoordinator)
+        #expect(otherCoordinator.children.isEmpty)
+
+        driver.finish()
+        #expect(parentCoordinator.children.isEmpty)
+    }
+
     @Test("a finished transition prunes the children of every coordinator above, up to the root")
     func pruningReachesTheRoot() {
         let rootCoordinator = TestViewCoordinator()
@@ -229,6 +276,40 @@ struct ViewCoordinatorTests {
         #expect(childCoordinator.children.isEmpty)
         #expect(childCoordinator.parent === parentCoordinator)
         #expect(parentCoordinator.parent == nil)
+    }
+
+    @Test("adding a coordinator moves it from its previous parent, with its subtree")
+    func addingMovesACoordinator() {
+        let previousParentCoordinator = TestViewCoordinator()
+        let newParentCoordinator = TestViewCoordinator()
+        let childCoordinator = KeptViewCoordinator()
+        let grandchildCoordinator = KeptViewCoordinator()
+        previousParentCoordinator.addChild(childCoordinator)
+        childCoordinator.addChild(grandchildCoordinator)
+
+        newParentCoordinator.addChild(childCoordinator)
+
+        #expect(previousParentCoordinator.children.isEmpty)
+        #expect(childCoordinator.parent === newParentCoordinator)
+        #expect(childCoordinator.children.first === grandchildCoordinator)
+    }
+
+    @Test("routing to a sibling leaves it with its parent, and removing the first coordinator leaves its subtree alone")
+    func routingToASiblingKeepsItsParent() {
+        let parentCoordinator = TestViewCoordinator()
+        let siblingCoordinator = KeptViewCoordinator()
+        let siblingsChildCoordinator = KeptViewCoordinator()
+        let routingCoordinator = KeptViewCoordinator()
+        parentCoordinator.addChild(routingCoordinator)
+        parentCoordinator.addChild(siblingCoordinator)
+        siblingCoordinator.addChild(siblingsChildCoordinator)
+
+        routingCoordinator.performTransition(.route(.next, on: siblingCoordinator))
+        #expect(routingCoordinator.children.isEmpty)
+
+        parentCoordinator.removeChild(routingCoordinator)
+        #expect(siblingCoordinator.parent === parentCoordinator)
+        #expect(siblingCoordinator.children.first === siblingsChildCoordinator)
     }
 }
 

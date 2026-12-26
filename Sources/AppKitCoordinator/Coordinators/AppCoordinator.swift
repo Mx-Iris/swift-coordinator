@@ -24,9 +24,9 @@ import AppKit
 open class AppCoordinator<Route: Routable>: Coordinator<Route, AppTransition> {
     open override func performTransition(_ transition: AppTransition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        let heldChildren = holdChildren(of: transition.presentables)
+        let childHold = holdChildren(of: transition.presentables)
         transition.perform(on: nil, in: nil, with: options) { [weak self] in
-            self?.releaseChildren(heldChildren)
+            childHold.end()
             self?.removeChildrenIfNeeded()
             completion?()
         }

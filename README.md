@@ -264,7 +264,8 @@ A custom transition that shows something passes it as `presentables:` and calls 
 ### What the library guarantees
 
 - **A completion is called exactly once.** A transition closure that drops its completion or calls it twice is reported: with an assertion in debug builds, with a fault in the log otherwise.
-- **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when a navigation controller has shown another view controller.
+- **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. One that already has a parent stays with it. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when a navigation controller has shown another view controller.
+- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. What `.route(_:on:)` shows belongs to the coordinator it hands over to.
 - **You decide what stays.** A child is removed only when its `isRemovableFromParent` is `true`. Override it to keep a coordinator whose content is off screen on purpose, such as a window hidden for reuse. The override must not load a view or a window.
 - **The initial route runs in the initializer**, before it returns. A subclass must set up everything `prepareTransition(for:)` uses before it calls `super.init`.
 
@@ -339,20 +340,31 @@ enum DocumentRoute: Routable, Codable {
 final class DocumentSceneCoordinator: SceneCoordinator<DocumentRoute, BasicSceneTransition> {
     private var selectedItemIdentifier: UUID?
 
+    override func prepareTransition(for route: DocumentRoute) -> BasicSceneTransition {
+        switch route {
+        case .list:
+            selectedItemIdentifier = nil
+            return .show(DocumentListViewController())
+        case .detail(let itemIdentifier):
+            selectedItemIdentifier = itemIdentifier
+            return .show(DocumentDetailViewController(itemIdentifier: itemIdentifier))
+        }
+    }
+
     override var restorationRoute: DocumentRoute? {
         selectedItemIdentifier.map { .detail(itemIdentifier: $0) } ?? .list
     }
 }
 
 let scene = DocumentSceneCoordinator(windowController: DocumentWindowController(), initialRoute: .list)
-scene.restorationIdentifier = "Document"
+scene.restorationIdentifier = NSUserInterfaceItemIdentifier("Document")
 ```
 
 Register how to rebuild the scene no later than `applicationWillFinishLaunching(_:)`, because AppKit restores windows right after it:
 
 ```swift
 func applicationWillFinishLaunching(_ notification: Notification) {
-    appCoordinator.registerSceneRestoration("Document", routeType: DocumentRoute.self) { restoredRoute in
+    appCoordinator.registerSceneRestoration(NSUserInterfaceItemIdentifier("Document"), routeType: DocumentRoute.self) { restoredRoute in
         DocumentSceneCoordinator(windowController: DocumentWindowController(), initialRoute: restoredRoute ?? .list)
     }
 }
@@ -378,7 +390,7 @@ The closure receives the saved route, or `nil` when none was saved or it no long
 
 `.show(_:)` and `.showDetail(_:)` show a view controller the way the surrounding container does, and present it when there is none.
 
-Transitions complete when their animation has ended. Only the split view controller's complete at once, because UIKit does not report their end. `duration` and `timingFunction` in `TransitionOptions` have no effect on UIKit.
+Transitions complete when their animation has ended, and at once without animation. Only the split view controller's always complete at once, because UIKit does not report their end. While a navigation controller performs a custom animation, UIKit puts off every change to its stack until that has ended; such a transition completes after it has been made. `duration` and `timingFunction` in `TransitionOptions` have no effect on UIKit.
 
 ### Presenting needs a window
 

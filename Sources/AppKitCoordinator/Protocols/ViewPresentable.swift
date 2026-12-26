@@ -20,6 +20,9 @@ extension ViewPresentable {
     /// This method sets the contentViewController of the window and makes it key and visible.
     /// Furthermore, it calls `presented(from:)` with the window as its parameter.
     ///
+    /// What the previous root presents is dismissed. The new root can be among it, for example
+    /// the content of a popover that takes over the window: only its presentation ends then.
+    ///
     /// - Parameter window:
     ///     The window to set the root of.
     ///
@@ -30,16 +33,14 @@ extension ViewPresentable {
     ///     a subclass anyway.
     ///
     public func setRoot(for window: NSWindow) {
-        let previousRoot = window.contentViewController
+        // AppKit detaches the outgoing root on its own, but not what that root itself
+        // presented: those would stay attached to a controller that no longer belongs to
+        // any window. They are dismissed first, because the new root can be one of them,
+        // and closing a popover takes its content's view out of whatever window it is in.
+        window.contentViewController?.dismissForTransition(toRoot: true) {}
         window.contentViewController = viewController
         window.makeKeyAndOrderFront(nil)
         notifyPresented(from: window)
-
-        // AppKit detaches the outgoing root on its own: by this point its `parent`,
-        // `view.superview` and `presentingViewController` are all nil already. What it
-        // does *not* touch is whatever that root itself presented — those stay attached
-        // to a controller that no longer belongs to any window, so dismiss them here.
-        previousRoot?.dismissForTransition(toRoot: true) {}
     }
 }
 

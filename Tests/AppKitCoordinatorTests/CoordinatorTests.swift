@@ -235,6 +235,114 @@ final class CoordinatorTests: XCTestCase {
         driver.finish()
     }
 
+    /// The first transition must not end the hold of the second one, which began after the
+    /// child had been removed and is still about to show it.
+    func testTransitionEndingAfterARemovalKeepsTheHoldOfALaterTransition() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        let firstDriver = ManualTransitionDriver()
+        let secondDriver = ManualTransitionDriver()
+        parentCoordinator.performTransition(firstDriver.makeTransition(presenting: [childCoordinator]))
+        parentCoordinator.removeChild(childCoordinator)
+        parentCoordinator.performTransition(secondDriver.makeTransition(presenting: [childCoordinator]))
+
+        firstDriver.finish()
+        XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
+
+        secondDriver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+    }
+
+    func testTransitionThatDropsItsCompletionDoesNotHoldItsChildForever() {
+        let originalHandler = CompletionGuard.violationHandler
+        defer { CompletionGuard.violationHandler = originalHandler }
+        CompletionGuard.violationHandler = { _, _ in }
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        parentCoordinator.performTransition(BasicViewTransition(presentables: [childCoordinator]) { _, _ in })
+
+        parentCoordinator.trigger(.next)
+
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+    }
+
+    // MARK: One parent
+
+    func testAddingACoordinatorMovesItFromItsPreviousParentWithItsSubtree() {
+        let previousParentCoordinator = TestViewCoordinator()
+        let newParentCoordinator = TestViewCoordinator()
+        let childCoordinator = KeptViewCoordinator()
+        let grandchildCoordinator = KeptViewCoordinator()
+        previousParentCoordinator.addChild(childCoordinator)
+        childCoordinator.addChild(grandchildCoordinator)
+
+        newParentCoordinator.addChild(childCoordinator)
+
+        XCTAssertTrue(previousParentCoordinator.children.isEmpty)
+        XCTAssertTrue(newParentCoordinator.children.first === childCoordinator)
+        previousParentCoordinator.removeAllChildren()
+        XCTAssertTrue(childCoordinator.parent === newParentCoordinator)
+        XCTAssertTrue(childCoordinator.children.first === grandchildCoordinator)
+    }
+
+    /// One flow hands over to another one beside it. Both belong to the same parent, and
+    /// removing the first must not take the second one apart.
+    func testRoutingToASiblingLeavesItWithItsParent() {
+        let parentCoordinator = TestViewCoordinator()
+        let siblingCoordinator = KeptViewCoordinator()
+        let siblingsChildCoordinator = KeptViewCoordinator()
+        let routingCoordinator = TestViewCoordinator { [unowned siblingCoordinator] _ in .route(.next, on: siblingCoordinator) }
+        parentCoordinator.addChild(routingCoordinator)
+        parentCoordinator.addChild(siblingCoordinator)
+        siblingCoordinator.addChild(siblingsChildCoordinator)
+
+        routingCoordinator.trigger(.next)
+        XCTAssertTrue(routingCoordinator.children.isEmpty)
+        XCTAssertTrue(siblingCoordinator.parent === parentCoordinator)
+
+        parentCoordinator.removeChild(routingCoordinator)
+        XCTAssertTrue(siblingCoordinator.parent === parentCoordinator)
+        XCTAssertTrue(siblingCoordinator.children.first === siblingsChildCoordinator)
+    }
+
+    func testRoutingAddsWhatIsShownToTheOtherCoordinatorOnly() {
+        let driver = ManualTransitionDriver()
+        let shownCoordinator = KeptViewCoordinator()
+        let shownCoordinatorsChild = KeptViewCoordinator()
+        shownCoordinator.addChild(shownCoordinatorsChild)
+        let routedCoordinator = TestViewCoordinator { _ in driver.makeTransition(presenting: [shownCoordinator]) }
+        let coordinator = TestViewCoordinator()
+        coordinator.rootViewController.addChild(routedCoordinator.rootViewController)
+
+        coordinator.performTransition(.route(.next, on: routedCoordinator))
+        XCTAssertEqual(coordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(routedCoordinator)])
+        XCTAssertTrue(shownCoordinator.parent === routedCoordinator)
+
+        driver.finish()
+        XCTAssertTrue(shownCoordinator.parent === routedCoordinator)
+        XCTAssertTrue(shownCoordinator.children.first === shownCoordinatorsChild)
+    }
+
+    /// A transition of another coordinator does not take the child over, but is about to show it,
+    /// so the parent must not prune it until then.
+    func testChildHeldByAnotherCoordinatorsTransitionIsPrunedByItsParentOnlyAfterwards() {
+        let parentCoordinator = TestViewCoordinator()
+        let childCoordinator = TestViewCoordinator()
+        parentCoordinator.addChild(childCoordinator)
+        let otherCoordinator = TestViewCoordinator()
+        let driver = ManualTransitionDriver()
+        otherCoordinator.performTransition(driver.makeTransition(presenting: [childCoordinator]))
+
+        parentCoordinator.trigger(.next)
+        XCTAssertTrue(parentCoordinator.children.first === childCoordinator)
+        XCTAssertTrue(otherCoordinator.children.isEmpty)
+
+        // It was not shown after all, and its parent may never perform another transition.
+        driver.finish()
+        XCTAssertTrue(parentCoordinator.children.isEmpty)
+        XCTAssertNil(childCoordinator.parent)
+    }
+
     func testChildrenAreReleasedAndPrunedBeforeTheCallersCompletion() {
         let parentCoordinator = TestViewCoordinator()
         let childCoordinator = TestViewCoordinator()
@@ -988,6 +1096,51 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(window.contentViewController === incomingRoot)
         XCTAssertEqual(outgoingRoot.presentedViewControllers?.count ?? 0, 0)
         XCTAssertNil(presentedByOutgoingRoot.presentingViewController)
+    }
+
+    // Making something the root that the outgoing root presents also ends its presentation,
+    // which must not take it off the screen again. Not tested with a modal window: its modal loop
+    // may not end in a test process, which receives no events.
+
+    func testSetRootOfASheetOfTheOutgoingRootKeepsItOnScreen() throws {
+        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { _ in .sheet }
+    }
+
+    func testSetRootOfAPopoverOfTheOutgoingRootKeepsItOnScreen() throws {
+        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { .popover(relativeTo: $0.bounds, of: $0, preferredEdge: .maxY) }
+    }
+
+    private func assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen(
+        mode: (_ outgoingRootView: NSView) -> ViewPresentationMode,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let outgoingRoot = TestViewController()
+        let window = NSWindow(contentViewController: outgoingRoot)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 320, height: 240))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        guard window.isVisible else {
+            throw XCTSkip("Window server unavailable; cannot order windows in this environment.")
+        }
+        let incomingRoot = PresentationRecordingViewController()
+        incomingRoot.preferredContentSize = NSSize(width: 200, height: 100)
+        BasicViewTransition.present(incomingRoot, mode: mode(outgoingRoot.view)).perform(on: nil, in: outgoingRoot, with: .default, completion: nil)
+        XCTAssertNotNil(incomingRoot.presentingViewController, file: file, line: line)
+
+        incomingRoot.setRoot(for: window)
+        // Ending a presentation is animated.
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+
+        XCTAssertTrue(window.contentViewController === incomingRoot, file: file, line: line)
+        XCTAssertTrue(incomingRoot.view.window === window, file: file, line: line)
+        XCTAssertTrue(window.isVisible, file: file, line: line)
+        XCTAssertNil(window.attachedSheet, file: file, line: line)
+        XCTAssertNil(incomingRoot.presentingViewController, file: file, line: line)
+        XCTAssertEqual(outgoingRoot.presentedViewControllers?.count ?? 0, 0, file: file, line: line)
+        // For the presentation, and as the root.
+        XCTAssertEqual(incomingRoot.presentationCallbackCount, 2, file: file, line: line)
     }
 
     /// `NSViewController.transition(from:to:)` raises if either controller is not
