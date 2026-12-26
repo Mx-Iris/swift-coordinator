@@ -164,6 +164,27 @@ struct NavigationTransitionTests {
         #expect(completedChanges == Array(0 ..< 30))
     }
 
+    @Test("a refused change completes, and lets the next one through, although UIKit drops the handler that waits for the transition in progress")
+    func droppedHandlerOfAPostponedChangeCompletes() async {
+        let rootViewController = UIViewController()
+        let navigationController = SimulatedNavigationController()
+        navigationController.viewControllers = [rootViewController, UIViewController()]
+        navigationController.changeOutcome = .refused
+        var events: [String] = []
+
+        autoreleasepool {
+            navigationController.simulatedTransitionCoordinator = SimulatedTransitionCoordinator()
+            NavigationTransition.push(UIViewController()).perform(on: navigationController, with: .default) { events.append("push") }
+            NavigationTransition.pop().perform(on: navigationController, with: .default) { events.append("pop") }
+            navigationController.simulatedTransitionCoordinator = nil
+        }
+        #expect(events.isEmpty)
+        await waitOnMainActor { events.count == 2 }
+
+        #expect(events == ["push", "pop"])
+        #expect(navigationController.viewControllers == [rootViewController])
+    }
+
     @Test("a pop after a push that UIKit postpones waits, and pops what was pushed")
     func popWaitsForAPostponedPush() {
         let rootViewController = UIViewController()
