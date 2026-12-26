@@ -37,7 +37,7 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
 
     // MARK: Stored properties
 
-    private let performClosure: @MainActor (_ context: Context, _ completion: @escaping () -> Void) -> Void
+    private let performClosure: @MainActor (_ context: Context, _ completion: @escaping PresentationHandler) -> Void
 
     public let presentables: [any Presentable]
 
@@ -55,7 +55,7 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
     ///
     public init(
         presentables: [any Presentable],
-        perform: @escaping @MainActor (_ context: Context, _ completion: @escaping () -> Void) -> Void
+        perform: @escaping @MainActor (_ context: Context, _ completion: @escaping PresentationHandler) -> Void
     ) {
         self.presentables = presentables
         self.performClosure = perform

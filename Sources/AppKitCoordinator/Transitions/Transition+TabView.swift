@@ -1,6 +1,7 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
+import OSLog
 
 extension Transition where ViewController: NSTabViewController {
     /// Selects the tab view item at `tabIndex`.

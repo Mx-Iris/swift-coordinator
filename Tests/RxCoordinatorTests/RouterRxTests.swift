@@ -1,4 +1,7 @@
+import RxCocoa
 import XCTest
+// RxSwift has no Sendable annotations. Its subjects synchronize themselves, so one test sends
+// an event from a background thread on purpose.
 @preconcurrency import RxSwift
 import SwiftCoordinator
 import RxCoordinator

@@ -1,6 +1,7 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
 import AppKit
+import OSLog
 
 ///
 /// Keeps track of the popovers shown by the `.popover` transition, one per window.

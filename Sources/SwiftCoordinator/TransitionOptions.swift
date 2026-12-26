@@ -1,5 +1,5 @@
-import Foundation
-import QuartzCore
+public import Foundation
+public import QuartzCore
 
 public struct TransitionOptions: Sendable {
     // MARK: Stored properties

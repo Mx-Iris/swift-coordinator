@@ -1,6 +1,7 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
+import OSLog
 
 open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Coordinator<Route, Transition>, WindowPresentable where Transition.WindowController: NSWindowController, Transition.ViewController: NSViewController {
     /// The typed root window controller managed by this coordinator.
@@ -11,7 +12,8 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
         return rootWindowController
     }
 
-    private var rootWindowCloseObserver: (any NSObjectProtocol)?
+    /// Stops observing when the coordinator is released.
+    private var rootWindowCloseObservation: NotificationObservation?
 
     #if StateRestoration
     ///
@@ -118,16 +120,10 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
     /// matched against `windowIfLoaded` instead, which never loads anything.
     ///
     private func observeRootWindowClose() {
-        rootWindowCloseObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: nil,
-            queue: nil
-        ) { [weak self] notification in
+        rootWindowCloseObservation = NotificationObservation(of: NSWindow.willCloseNotification) { [weak self] notification in
+            guard let closingWindow = notification.object as? NSWindow else { return }
             MainActor.assumeIsolated {
-                guard let self,
-                      let closingWindow = notification.object as? NSWindow,
-                      closingWindow === self.rootWindowController.windowIfLoaded
-                else { return }
+                guard let self, closingWindow === self.rootWindowController.windowIfLoaded else { return }
                 self.rootWindowWillClose()
             }
         }
@@ -159,17 +155,14 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
         }
     }
 
+    #if StateRestoration
     deinit {
-        if let rootWindowCloseObserver {
-            NotificationCenter.default.removeObserver(rootWindowCloseObserver)
-        }
-        #if StateRestoration
         if isRestorationEncodingInstalled {
             SceneRestorationEncodingSource.detach(from: rootWindowController)
             SceneRestorationEncodingHook.uninstall(from: rootWindowController)
         }
-        #endif
     }
+    #endif
 
     ///
     /// Inserts the coordinator between the rootWindowController and its next responder.

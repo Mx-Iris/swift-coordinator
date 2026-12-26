@@ -1,5 +1,6 @@
+import Foundation
 import OSLog
-import SwiftCoordinator
+package import SwiftCoordinator
 
 ///
 /// Wraps a transition completion handler and enforces the invariant that every
@@ -12,7 +13,7 @@ import SwiftCoordinator
 /// surfacing it loudly is preferable to debugging a frozen navigation flow.
 ///
 package final class CompletionGuard {
-    package enum Violation: Equatable, CustomStringConvertible {
+    package enum Violation: Equatable, Sendable, CustomStringConvertible {
         case calledMoreThanOnce
         case droppedWithoutCalling
 
@@ -24,8 +25,19 @@ package final class CompletionGuard {
         }
     }
 
+    ///
     /// Reports completion violations. Replaceable for testing.
-    package static var violationHandler: (Violation, String) -> Void = { violation, transitionDescription in
+    ///
+    /// A guard released off the main thread cannot read this main-actor state from its
+    /// `deinit`, so it reports through the default handler even when a test has replaced it.
+    ///
+    @MainActor
+    package static var violationHandler: @MainActor (Violation, String) -> Void = { violation, transitionDescription in
+        report(violation, in: transitionDescription)
+    }
+
+    /// Fails loudly in debug builds and logs a fault otherwise. Callable from any thread.
+    private static func report(_ violation: Violation, in transitionDescription: String) {
         #if DEBUG
         assertionFailure("Transition completion violation (\(violation)) in \(transitionDescription)")
         #else
@@ -55,7 +67,14 @@ package final class CompletionGuard {
     }
 
     deinit {
-        if !wasFulfilled {
+        guard !wasFulfilled else { return }
+        // A completion can be dropped on any thread, and the report must not wait for the
+        // main actor: the stack at this point shows who dropped it.
+        guard Thread.isMainThread else {
+            Self.report(.droppedWithoutCalling, in: transitionDescription)
+            return
+        }
+        MainActor.assumeIsolated { [transitionDescription] in
             Self.violationHandler(.droppedWithoutCalling, transitionDescription)
         }
     }

@@ -1,9 +1,12 @@
-import RxSwift
-import RxCocoa
-import SwiftCoordinator
-import AppKitCoordinator
-import UIKitCoordinator
 import Foundation
+import RxCocoa
+public import RxSwift
+public import SwiftCoordinator
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+public import AppKitCoordinator
+#elseif canImport(UIKit)
+public import UIKitCoordinator
+#endif
 
 @MainActor
 public struct ReactiveRouter<Route: Routable> {
@@ -58,7 +61,7 @@ extension ReactiveRouter {
     /// not one. Passing `base` to this generic function opens the existential, so the
     /// binder targets the router's concrete type.
     ///
-    private static func makeBinder<ConcreteRouter: Router, Value>(
+    private static func makeBinder<ConcreteRouter: Router, Value: Sendable>(
         targeting router: ConcreteRouter,
         binding: @escaping @MainActor (ConcreteRouter, Value) -> Void
     ) -> Binder<Value> where ConcreteRouter.Route == Route {

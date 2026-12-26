@@ -1,6 +1,7 @@
 #if StateRestoration && canImport(AppKit) && !targetEnvironment(macCatalyst)
 
 import AppKit
+import OSLog
 
 ///
 /// Maps restoration identifiers to how the app rebuilds those scenes.
