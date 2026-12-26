@@ -524,6 +524,91 @@ struct NavigationAnimationDelegateTests {
         }
     }
 
+    // MARK: Claiming the animation method
+
+    // UIKit refuses its own pop gestures while the delegate implements that method, whatever it
+    // returns.
+
+    private static let animationSelector = #selector((any UINavigationControllerDelegate).navigationController(_:animationControllerFor:from:to:))
+
+    /// Whether UIKit's pop gestures accept touches as far as the delegate is concerned. `nil` when
+    /// UIKit no longer has the method that decides it.
+    private func allowsSystemPopGestures(_ navigationController: UINavigationController) -> Bool? {
+        let key = "_shouldUseBuiltinInteractionController"
+        guard navigationController.responds(to: Selector((key))) else { return nil }
+        return navigationController.value(forKey: key) as? Bool
+    }
+
+    @Test("without a custom animation, UIKit is not told of the animation method, and keeps its pop gestures")
+    func animationMethodIsNotClaimedByDefault() {
+        let coordinator = TestNavigationCoordinator()
+        coordinator.performTransition(.set([UIViewController(), UIViewController()]))
+        coordinator.performTransition(.push(UIViewController(), animation: .default))
+        coordinator.simulateDidShow()
+
+        #expect(!coordinator.animationDelegate.responds(to: Self.animationSelector))
+        #expect(allowsSystemPopGestures(coordinator.rootViewController) != false)
+    }
+
+    @Test("the animation method is claimed for a custom push, and until a page with a custom dismissal is gone", arguments: [true, false])
+    func animationMethodIsClaimedForACustomAnimation(hasDismissalAnimation: Bool) {
+        let animation = ViewControllerAnimation(presentation: TestTransitionAnimation(), dismissal: hasDismissalAnimation ? TestTransitionAnimation() : nil)
+        let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
+        let coordinator = TestNavigationCoordinator(rootViewController: navigationController)
+        let pushedViewController = UIViewController()
+        pushedViewController.transitioningDelegate = animation
+        let transitionCoordinator = SimulatedTransitionCoordinator()
+        navigationController.transitionCoordinatorOfNextChange = transitionCoordinator
+        var isClaimedDuringPush: Bool?
+
+        // What `.push` does in a window. UIKit asks for the animation later than in this call.
+        coordinator.performTransition(NavigationTransition(presentables: [pushedViewController]) { context, completion in
+            context.viewController.changeStackForTransition(showing: [pushedViewController], animated: true, completion: completion) { isAnimated in
+                isClaimedDuringPush = coordinator.animationDelegate.responds(to: Self.animationSelector)
+                context.viewController.pushViewController(pushedViewController, animated: isAnimated)
+            }
+        })
+        #expect(isClaimedDuringPush == true)
+        #expect(coordinator.animationDelegate.responds(to: Self.animationSelector))
+        #expect(allowsSystemPopGestures(navigationController) != true)
+
+        navigationController.simulatedTransitionCoordinator = nil
+        transitionCoordinator.finish()
+        coordinator.simulateDidShow()
+        #expect(coordinator.animationDelegate.responds(to: Self.animationSelector) == hasDismissalAnimation)
+
+        withExtendedLifetime(animation) {
+            coordinator.performTransition(.pop())
+            coordinator.simulateDidShow()
+        }
+        #expect(!coordinator.animationDelegate.responds(to: Self.animationSelector))
+        #expect(allowsSystemPopGestures(navigationController) != false)
+    }
+
+    @Test("the animation method is claimed while the application's delegate has it")
+    func animationMethodFollowsTheDelegate() {
+        let coordinator = TestNavigationCoordinator()
+        let animatingDelegate = RecordingNavigationDelegate()
+        coordinator.delegate = animatingDelegate
+        #expect(coordinator.animationDelegate.responds(to: Self.animationSelector))
+
+        let plainDelegate = PlainNavigationDelegate()
+        coordinator.delegate = plainDelegate
+        #expect(!coordinator.animationDelegate.responds(to: Self.animationSelector))
+        withExtendedLifetime((animatingDelegate, plainDelegate)) {}
+    }
+
+    @Test("a subclass that overrides the animation method is always asked")
+    func animationMethodIsClaimedForAnOverride() {
+        let navigationController = UINavigationController()
+        let animationDelegate = OverridingAnimationDelegate()
+        navigationController.delegate = animationDelegate
+        let coordinator = TestNavigationCoordinator(rootViewController: navigationController)
+        coordinator.simulateDidShow()
+
+        #expect(animationDelegate.responds(to: Self.animationSelector))
+    }
+
     #if !os(tvOS)
     @Test("the orientation methods are only claimed when the application's delegate has them, and UIKit is told when that changes")
     func orientationMethodsFollowTheDelegate() {
@@ -806,6 +891,19 @@ private final class SimulatedNavigationController: UINavigationController {
         simulatedTransitionCoordinator = transitionCoordinatorOfNextChange
         transitionCoordinatorOfNextChange = nil
         super.pushViewController(viewController, animated: false)
+    }
+}
+
+private final class PlainNavigationDelegate: NSObject, UINavigationControllerDelegate {}
+
+private final class OverridingAnimationDelegate: NavigationAnimationDelegate {
+    override func navigationController(
+        _ navigationController: UINavigationController,
+        animationControllerFor operation: UINavigationController.Operation,
+        from sourceViewController: UIViewController,
+        to destinationViewController: UIViewController
+    ) -> (any UIViewControllerAnimatedTransitioning)? {
+        PlainAnimator()
     }
 }
 

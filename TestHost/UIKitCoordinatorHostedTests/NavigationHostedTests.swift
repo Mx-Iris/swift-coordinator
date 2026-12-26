@@ -168,7 +168,8 @@ final class NavigationHostedTests: HostedTestCase {
         let coordinator = NavigationCoordinator<HostedTestRoute>(root: bottomViewController)
         let navigationController = coordinator.rootViewController
         try await makeVisibleWindow(rootViewController: navigationController)
-        let animation = makeCustomAnimation()
+        var animationCount = 0
+        let animation = makeCustomAnimation { animationCount += 1 }
         let coordinators = (0 ..< 4).map { _ in RecordingViewCoordinator() }
         let eventLog = EventLog()
 
@@ -182,6 +183,7 @@ final class NavigationHostedTests: HostedTestCase {
         XCTAssertEqual(navigationController.viewControllers, [bottomViewController] + coordinators.map(\.rootViewController))
         XCTAssertEqual(coordinators.map(\.presentationCallbackCount), [1, 1, 1, 1])
         XCTAssertEqual(coordinator.children.count, 4)
+        XCTAssertEqual(animationCount, 2, "Two of the pushes have a custom animation")
         withExtendedLifetime(animation) {}
     }
 
@@ -228,9 +230,50 @@ final class NavigationHostedTests: HostedTestCase {
         }
     }
 
-    private func makeCustomAnimation() -> ViewControllerAnimation {
-        ViewControllerAnimation(
-            presentation: StaticTransitionAnimation(duration: 0.3) { context in
+    // MARK: UIKit's pop gestures
+
+    /// While the delegate implements the method that provides animations, UIKit refuses its own
+    /// pop gestures, whatever that returns. This checks UIKit's decision, not the gesture: Mac
+    /// Catalyst has no gesture to swipe back with.
+    func testSystemPopGesturesAreAllowedUnlessACustomAnimationIsInvolved() async throws {
+        let coordinator = NavigationCoordinator<HostedTestRoute>(root: UIViewController())
+        let navigationController = coordinator.rootViewController
+        try await makeVisibleWindow(rootViewController: navigationController)
+        var animationCount = 0
+        let animation = makeCustomAnimation(hasDismissal: true) { animationCount += 1 }
+
+        try await perform(.push(RecordingViewCoordinator()), on: coordinator)
+        XCTAssertFalse(claimsAnimationMethod(coordinator))
+        XCTAssertNotEqual(allowsSystemPopGestures(navigationController), false)
+
+        try await perform(.push(RecordingViewCoordinator(), animation: animation), on: coordinator)
+        XCTAssertEqual(animationCount, 1)
+        XCTAssertTrue(claimsAnimationMethod(coordinator), "The dismissal animation is needed for the back button")
+
+        // What the back button does.
+        navigationController.popViewController(animated: true)
+        try await waitUntil("the pop has ended") { navigationController.transitionCoordinator == nil && !self.claimsAnimationMethod(coordinator) }
+        XCTAssertEqual(animationCount, 2)
+        XCTAssertNotEqual(allowsSystemPopGestures(navigationController), false)
+        withExtendedLifetime(animation) {}
+    }
+
+    private func claimsAnimationMethod<Route: Routable>(_ coordinator: NavigationCoordinator<Route>) -> Bool {
+        coordinator.animationDelegate.responds(to: #selector((any UINavigationControllerDelegate).navigationController(_:animationControllerFor:from:to:)))
+    }
+
+    /// `nil` when UIKit no longer has the method that decides it.
+    private func allowsSystemPopGestures(_ navigationController: UINavigationController) -> Bool? {
+        let key = "_shouldUseBuiltinInteractionController"
+        guard navigationController.responds(to: Selector((key))) else { return nil }
+        return navigationController.value(forKey: key) as? Bool
+    }
+
+    /// A fade.
+    private func makeCustomAnimation(hasDismissal: Bool = false, onStart: @escaping @MainActor () -> Void = {}) -> ViewControllerAnimation {
+        func makeAnimation() -> StaticTransitionAnimation {
+            StaticTransitionAnimation(duration: 0.3) { context in
+                onStart()
                 guard let enteringView = context.view(forKey: .to) else {
                     context.completeTransition(false)
                     return
@@ -243,9 +286,9 @@ final class NavigationHostedTests: HostedTestCase {
                 } completion: { _ in
                     context.completeTransition(!context.transitionWasCancelled)
                 }
-            },
-            dismissal: nil
-        )
+            }
+        }
+        return ViewControllerAnimation(presentation: makeAnimation(), dismissal: hasDismissal ? makeAnimation() : nil)
     }
 
     // MARK: Pruning
