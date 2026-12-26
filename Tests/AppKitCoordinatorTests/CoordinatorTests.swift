@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import XCTest
 import AppKit
 import AppKitCoordinator
@@ -1382,3 +1384,5 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertNil(popoverContentViewController.view.window)
     }
 }
+
+#endif

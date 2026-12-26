@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 import AppKitCoordinator
 
@@ -318,3 +320,5 @@ final class PresentationRecordingSceneCoordinator: SceneCoordinator<TestRoute, B
         lastPresentationContext = presentable
     }
 }
+
+#endif

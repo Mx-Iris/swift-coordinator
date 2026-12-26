@@ -1,4 +1,4 @@
-#if StateRestoration
+#if StateRestoration && canImport(AppKit) && !targetEnvironment(macCatalyst)
 
 import XCTest
 import AppKit
