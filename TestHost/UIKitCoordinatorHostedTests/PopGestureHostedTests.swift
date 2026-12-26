@@ -43,6 +43,18 @@ final class PopGestureHostedTests: HostedTestCase {
         try await assertPageIsKept(in: fixture)
     }
 
+    /// UIKit has not laid the pushed page out yet, and puts the pop off until it has.
+    func testSwipeBackCancelledInTheTurnThePageWasPushedIn() async throws {
+        let fixture = PopGestureFixture()
+        try await makeVisibleWindow(rootViewController: fixture.navigationController)
+
+        fixture.coordinator.performTransition(.push(fixture.pushedCoordinator, animation: fixture.animation), with: TransitionOptions(animated: false))
+        try fixture.beginSwipe()
+        fixture.gestureRecognizer.send(.cancelled)
+
+        try await assertPageIsKept(in: fixture)
+    }
+
     /// Too slow and too short to pop.
     func testSwipeBackEndedInTheTurnItBeganIn() async throws {
         let fixture = try await makeFixture()

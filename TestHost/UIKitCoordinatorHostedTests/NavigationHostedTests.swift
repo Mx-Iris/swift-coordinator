@@ -219,13 +219,14 @@ final class NavigationHostedTests: HostedTestCase {
     /// Changes wait for each other only when UIKit has put one off.
     func testPopDuringASystemPushIsPerformedAtOnce() async throws {
         let bottomViewController = UIViewController()
-        let coordinator = NavigationCoordinator<HostedTestRoute>(root: bottomViewController)
-        try await makeVisibleWindow(rootViewController: coordinator.rootViewController)
+        let navigationController = PopRecordingNavigationController()
+        let coordinator = NavigationCoordinator<HostedTestRoute>(rootViewController: navigationController, root: bottomViewController)
+        try await makeVisibleWindow(rootViewController: navigationController)
         let completionProbe = CompletionProbe()
 
         coordinator.performTransition(.push(RecordingViewCoordinator())) { completionProbe.recordCall() }
         coordinator.performTransition(.pop()) { completionProbe.recordCall() }
-        XCTAssertEqual(coordinator.rootViewController.viewControllers, [bottomViewController])
+        XCTAssertEqual(navigationController.popCallCount, 1)
 
         try await waitUntil("both transitions complete") { completionProbe.callCount == 2 }
         XCTAssertEqual(coordinator.rootViewController.viewControllers, [bottomViewController])
@@ -398,5 +399,14 @@ final class NavigationHostedTests: HostedTestCase {
 
         try await waitUntil("didShow is reported") { !navigationDelegate.shownViewControllers.isEmpty }
         XCTAssertFalse(coordinator.hasChild(pushedCoordinator))
+    }
+}
+
+private final class PopRecordingNavigationController: UINavigationController {
+    private(set) var popCallCount = 0
+
+    override func popViewController(animated: Bool) -> UIViewController? {
+        popCallCount += 1
+        return super.popViewController(animated: animated)
     }
 }
