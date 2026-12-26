@@ -39,10 +39,7 @@ package final class FallbackCompletion {
 
     deinit {
         guard let completion else { return }
-        // Main-actor closures can be sent anywhere. The compiler only doubts it because
-        // `PresentationHandler` comes from a module in the Swift 5 mode; once that module is in
-        // the Swift 6 mode, it asks to remove the annotation.
-        nonisolated(unsafe) let pendingHandler = releaseHandler ?? completion
+        let pendingHandler = releaseHandler ?? completion
         Task { @MainActor in
             pendingHandler()
         }

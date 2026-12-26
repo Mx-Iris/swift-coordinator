@@ -371,7 +371,7 @@ extension Transition where ViewController: UIPageViewController {
 }
 ```
 
-`present` 调用后检查被呈现者的 `presentingViewController`：不为 `nil` 就等 UIKit 的 completion；为 `nil` 时，宿主有 `transitionCoordinator` 就等它结束再查一次，仍为 `nil` 才算被拒绝，由库收尾。被呈现者已在别处呈现时 UIKit 会抛异常，库在调用前拦下。`show` / `showDetail` 没有容器接手时改走同一条呈现路径。
+`present` 靠 UIKit 怎样对待 completion 闭包来判断结果：推迟时 UIKit 一直持有它，之后调用；拒绝、或呈现没完成就被关掉时，UIKit 不调用就释放它。库把闭包包进 `FallbackCompletion`，释放而未调用时记警告并在主线程稍后一轮收尾，不送 `presented(from:)`。分页被 UIKit 忽略的换页也用它。被呈现者已在别处呈现时 UIKit 会抛异常，库在调用前拦下。`show` / `showDetail` 没有容器接手时改走同一条呈现路径。
 
 `performTransition` 与 `trigger` 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。AppKit 端的 `trigger` 同样改为强引用。`.route(_:on:)` 指向自己或祖先时不把它加为子节点，否则树会成环；这条规则放在共用的 `CoordinatorNode` 里，两端都有效。
 
@@ -524,7 +524,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 根控制器还在界面上的子协调器不会被剪
      - 剪枝判断不会加载视图
      - `embed` 默认替换容器里原有的子控制器
-     - 宿主不在窗口里时，present 立即 completion 并记警告，`.multiple` 的下一步照常执行
+     - 宿主不在窗口里时，present 照样 completion 并记警告，`.multiple` 的下一步照常执行
      - 宿主 App 里显示窗口后，present 与 dismiss 都能完成
    - 验收：包的 scheme 以 `platform=macOS,variant=Mac Catalyst` 跑 `xcodebuild test`，再在 `TestHost` 里跑需要窗口的测试（都带 10 分钟时限） → 退出码 0
    - 证据：
@@ -600,6 +600,7 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 - **其余下游的迁移**：CodeOrganizer 用量最大（45 个文件），其次 StarLight、NeteaseCloudMusicUploader；FormMaster 要先提到 iOS 15。各自另开提案。
 - **AppKitPlus 导航控制器的转场**：RV 的 `Transition+Navigation.swift` 与 UIKit 端的导航转场同形，以后可以用一个 trait 收进 `AppKitCoordinator`；先在 RV 里稳定。
 - **随库提供测试替身**：RV 自己写了两个记录路由的 `MockRouter` 和一个「未实现」路由器，以后可以做成一个测试支持产品。
+- **放在容器里被一起关掉的子协调器**：根控制器在被呈现的导航控制器里时，子协调器关掉整个导航控制器后，要等父协调器下一次转场才离开 `children`，因为那时它的根控制器还有 `parent`。XCoordinator 相同；要改得重新定义「在界面上」，不能误剪还没进窗口的容器。
 - **用户下滑关闭 sheet 后的剪枝**：与 XCoordinator 现状相同，要等下一次转场才剪；需要接管 presentation controller 的 delegate，另行评估。
 
 ## 决策日志
@@ -617,6 +618,6 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 | 2026-12-26 | 归档与历史 | 用户定：RV 验收后归档两个旧仓库；新仓库延续 CocoaCoordinator 的提交历史 |
 | 2026-12-26 | UIKit 测试分两层 | 小实验查明无宿主时不能创建窗口：不需要窗口的跑包测试，需要窗口的放进最小宿主 App |
 | 2026-12-26 | `present` 被拒绝时由库收尾 | 小实验查明 UIKit 此时不调用 completion，会让整串转场停住 |
-| 2026-12-26 | `present` 区分推迟与拒绝 | 反汇编 UIKitCore 27.2：宿主正在转场时呈现会推迟，此刻 `presentingViewController` 也是 `nil`，立即收尾会报错成拒绝 |
+| 2026-12-26 | `present` 区分推迟与拒绝 | 宿主正在转场时呈现只是推迟，此刻 `presentingViewController` 也是 `nil`；改为看 completion 闭包是否被释放，窗口测试证实三种情况都成立 |
 | 2026-12-26 | 窗口测试用 Catalyst 加宿主 App | 实测成立，不需要为库的测试启动 iOS 模拟器 |
 | 2026-12-26 | Accepted | 用户批准，开始实现；可选工序改为再加两道：每步交给 subagent、几步同时做（步骤 6、7、9） |

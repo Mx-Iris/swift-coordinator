@@ -47,7 +47,7 @@ xcodebuild build -scheme swift-coordinator-Package -destination 'generic/platfor
 
 - AppKit sources are inside `#if canImport(AppKit) && !targetEnvironment(macCatalyst)`, UIKit sources inside `#if canImport(UIKit)`, so each platform module is empty on the other platform and every target builds everywhere.
 - `Exports.swift` in each platform module re-exports the two shared modules with `@_exported import`.
-- Minimum systems: macOS 12, iOS 15, tvOS 15, Mac Catalyst 15, visionOS 1. Tools version 6.4. `swiftLanguageModes` is `[.v5]` for now; the move to the Swift 6 mode is a step of the swift-coordinator proposal, so new code should compile in both.
+- Minimum systems: macOS 12, iOS 15, tvOS 15, Mac Catalyst 15, visionOS 1. Tools version 6.4. Every target uses the shared `swiftSettings`: the Swift 6 language mode with `ApproachableConcurrency`, `InternalImportsByDefault`, `MemberImportVisibility` and `ExistentialAny`.
 - `ReadmeExampleTests.swift` in both platform test targets contains the README's getting-started examples verbatim. Change them together.
 
 ## Architecture

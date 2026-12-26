@@ -89,7 +89,8 @@ let package = Package(
             dependencies: [
                 "SwiftCoordinator",
                 "CoordinatorSupport",
-            ]
+            ],
+            swiftSettings: swiftSettings
         ),
         .target(
             name: "RxCoordinator",
@@ -114,7 +115,8 @@ let package = Package(
         ),
         .testTarget(
             name: "UIKitCoordinatorTests",
-            dependencies: ["UIKitCoordinator"]
+            dependencies: ["UIKitCoordinator"],
+            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "RxCoordinatorTests",
@@ -127,8 +129,5 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
-    ],
-    // The language mode of the targets that do not use `swiftSettings` yet: UIKitCoordinator
-    // and its tests.
-    swiftLanguageModes: [.v5]
+    ]
 )
