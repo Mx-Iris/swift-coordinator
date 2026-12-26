@@ -1,11 +1,13 @@
-import Foundation
-
 ///
 /// Triggers routes. Callers hold `any Router<Route>` and trigger routes without
 /// knowing which coordinator, or which redirection, performs them.
 ///
+/// A router involves no user interface types, so view models and cross-platform code can
+/// hold one, or implement one, by importing `SwiftCoordinator` alone. It is `Sendable`
+/// because it is isolated to the main actor.
+///
 @MainActor
-public protocol Router<Route>: AnyObject {
+public protocol Router<Route>: AnyObject, Sendable {
     associatedtype Route: Routable
 
     ///

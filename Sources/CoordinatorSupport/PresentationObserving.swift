@@ -1,6 +1,4 @@
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
-
-import AppKit
+import SwiftCoordinator
 
 ///
 /// Adopted by a presentable that wants to know when a transition shows it.
@@ -37,5 +35,3 @@ public protocol PresentationObserving {
     ///
     func presented(from presentable: (any Presentable)?)
 }
-
-#endif

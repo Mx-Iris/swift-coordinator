@@ -2,49 +2,6 @@
 
 import AppKit
 
-public struct TransitionOptions {
-    // MARK: Stored properties
-
-    /// Specifies whether or not the transition should be animated.
-    public let animated: Bool
-
-    /// Overrides the animation duration where AppKit exposes it. `nil` keeps AppKit's default.
-    public let duration: TimeInterval?
-
-    /// Overrides the animation timing curve where AppKit exposes it. `nil` keeps AppKit's default.
-    public let timingFunction: CAMediaTimingFunction?
-
-    // MARK: Initialization
-
-    ///
-    /// Creates transition options on the basis of whether or not it should be animated.
-    ///
-    /// - Note:
-    ///     Specifying `true` to enable animations does not necessarily lead to an animated transition,
-    ///     if the transition does not support it.
-    ///
-    ///     The same applies to `duration` and `timingFunction`: they take effect only
-    ///     where AppKit hands over control of the animation, which excludes sheet,
-    ///     popover and modal presentation.
-    ///
-    /// - Parameters:
-    ///     - animated: Whether or not the transition should be animated.
-    ///     - duration: Animation duration override, or `nil` for AppKit's default.
-    ///     - timingFunction: Animation timing curve override, or `nil` for AppKit's default.
-    ///
-    public init(animated: Bool, duration: TimeInterval? = nil, timingFunction: CAMediaTimingFunction? = nil) {
-        self.animated = animated
-        self.duration = duration
-        self.timingFunction = timingFunction
-    }
-
-    // MARK: Static computed properties
-
-    public static var `default`: TransitionOptions {
-        return TransitionOptions(animated: true)
-    }
-}
-
 extension TransitionOptions {
     ///
     /// Runs `changes` inside a zero-duration `NSAnimationContext` group when

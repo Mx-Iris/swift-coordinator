@@ -13,6 +13,10 @@ let package = Package(
     ],
     products: [
         .library(
+            name: "SwiftCoordinator",
+            targets: ["SwiftCoordinator"]
+        ),
+        .library(
             name: "AppKitCoordinator",
             targets: ["AppKitCoordinator"]
         ),
@@ -41,9 +45,22 @@ let package = Package(
         ),
     ],
     targets: [
+        // Routing only. Imports no user interface framework, so view models and
+        // cross-platform code can depend on it alone.
+        .target(
+            name: "SwiftCoordinator"
+        ),
+        // What both platform modules share. Not a product: the platform modules
+        // re-export it.
+        .target(
+            name: "CoordinatorSupport",
+            dependencies: ["SwiftCoordinator"]
+        ),
         .target(
             name: "AppKitCoordinator",
             dependencies: [
+                "SwiftCoordinator",
+                "CoordinatorSupport",
                 .product(
                     name: "ObjCRuntimeToolbox",
                     package: "FrameworkToolbox",
@@ -54,10 +71,15 @@ let package = Package(
         .target(
             name: "RxCoordinator",
             dependencies: [
+                "SwiftCoordinator",
                 "AppKitCoordinator",
                 .product(name: "RxSwift", package: "RxSwift"),
                 .product(name: "RxCocoa", package: "RxSwift"),
             ]
+        ),
+        .testTarget(
+            name: "SwiftCoordinatorTests",
+            dependencies: ["SwiftCoordinator"]
         ),
         .testTarget(
             name: "AppKitCoordinatorTests",

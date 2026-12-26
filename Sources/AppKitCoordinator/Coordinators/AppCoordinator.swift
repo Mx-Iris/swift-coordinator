@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 
 ///
@@ -86,4 +88,6 @@ extension AppCoordinator {
         }
     }
 }
+#endif
+
 #endif

@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 
 open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Coordinator<Route, Transition>, WindowPresentable where Transition.WindowController: NSWindowController, Transition.ViewController: NSViewController {
@@ -250,4 +252,6 @@ protocol SceneRestorationParticipant: AnyObject {
 }
 
 extension SceneCoordinator: SceneRestorationParticipant {}
+#endif
+
 #endif

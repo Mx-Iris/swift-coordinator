@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 
 ///
@@ -107,3 +109,5 @@ final class ModalWindowManager: NSObject, NSWindowDelegate {
         }
     }
 }
+
+#endif

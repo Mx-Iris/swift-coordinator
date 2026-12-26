@@ -75,7 +75,7 @@ extension NSViewController {
     ///     its own timing.
     ///
     @available(*, deprecated, message: "An implementation detail of the present and presentOnRoot transitions; use those transitions instead.")
-    public func present(onRoot: Bool, _ viewController: NSViewController, mode: ViewPresentationMode, options transitionOptions: CocoaCoordinator.TransitionOptions = .default, completion: PresentationHandler?) {
+    public func present(onRoot: Bool, _ viewController: NSViewController, mode: ViewPresentationMode, options transitionOptions: SwiftCoordinator.TransitionOptions = .default, completion: PresentationHandler?) {
         presentForTransition(viewController, mode: mode, onRoot: onRoot) {
             completion?()
         }

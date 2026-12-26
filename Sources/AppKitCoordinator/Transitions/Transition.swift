@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 
 @MainActor
@@ -99,3 +101,5 @@ extension Transition {
         }
     }
 }
+
+#endif

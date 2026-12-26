@@ -1,4 +1,5 @@
-import Foundation
+import OSLog
+import SwiftCoordinator
 
 ///
 /// Wraps a transition completion handler and enforces the invariant that every
@@ -36,12 +37,13 @@ package final class CompletionGuard {
     private var wasFulfilled = false
     private let transitionDescription: String
 
-    init(completion: PresentationHandler?, transitionDescription: String) {
+    package init(completion: PresentationHandler?, transitionDescription: String) {
         self.completion = completion
         self.transitionDescription = transitionDescription
     }
 
-    func fulfill() {
+    @MainActor
+    package func fulfill() {
         guard !wasFulfilled else {
             Self.violationHandler(.calledMoreThanOnce, transitionDescription)
             return

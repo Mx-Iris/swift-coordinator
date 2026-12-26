@@ -1,3 +1,8 @@
-import OSLog
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-let logger = Logger(subsystem: "com.MxIris.CocoaCoordinator", category: "CocoaCoordinator")
+import OSLog
+import CoordinatorSupport
+
+let logger = Logger(subsystem: loggingSubsystem, category: "AppKitCoordinator")
+
+#endif

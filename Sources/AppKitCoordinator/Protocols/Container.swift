@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 
 extension NSView {
@@ -67,3 +69,5 @@ extension NSView: Container {
 
     public var view: NSView { return self }
 }
+
+#endif

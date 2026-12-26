@@ -25,6 +25,10 @@ extension NSWindowController {
     }
 }
 
+/// NSWindow participates only as a lifecycle context, e.g. the `from` parameter
+/// of `presented(from:)` in `setRoot(for:)`.
+extension NSWindow: Presentable {}
+
 extension NSWindow {
     var isInWindowHierarchy: Bool {
         // `isVisible` is false for miniaturized windows, so the Dock case is listed

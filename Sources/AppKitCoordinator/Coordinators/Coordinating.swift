@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 ///
 /// The protocol every coordinator conforms to: a router that turns routes into
 /// transitions and performs them.
@@ -54,3 +56,5 @@ extension Coordinating {
     @available(*, deprecated, renamed: "removeAllChildren(of:)")
     public func removeAllChild<CoordinatorType>(with type: CoordinatorType.Type) { removeAllChildren(of: type) }
 }
+
+#endif

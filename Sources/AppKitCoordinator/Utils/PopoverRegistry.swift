@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 
 ///
@@ -66,3 +68,5 @@ final class PopoverRegistry: NSObject, NSPopoverDelegate {
         }
     }
 }
+
+#endif

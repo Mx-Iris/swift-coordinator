@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 import AppKit
 
 @MainActor
@@ -29,7 +31,7 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
 
     /// Adds every coordinator contained in the transition's presentables as a child.
     func addChildren(of transition: Transition) {
-        transition.presentables.compactMap { $0 as? (any Coordinating) }.forEach(addChild(_:))
+        transition.presentables.compactMap { $0 as? CoordinatorNode }.forEach(addChild(_:))
     }
 
     ///
@@ -129,7 +131,7 @@ extension Coordinator {
     /// `removeCompletedRouteObserver(withIdentifier:)` takes.
     ///
     package func addCompletedRouteObserver(_ observer: @escaping @MainActor (Route) -> Void) -> Int {
-        addCompletedRouteObserver(erasingRouteType: { route in
+        addTypeErasedCompletedRouteObserver { route in
             // Only this coordinator reports to its own observers, and it only ever
             // reports its own route type.
             guard let typedRoute = route as? Route else {
@@ -137,10 +139,12 @@ extension Coordinator {
                 return
             }
             observer(typedRoute)
-        })
+        }
     }
 }
 
 /// Kept so code that treats a coordinator as `any TransitionPerformer` still compiles.
 @available(*, deprecated, message: "Coordinating declares performTransition(_:with:completion:) itself.")
 extension Coordinator: TransitionPerformer {}
+
+#endif

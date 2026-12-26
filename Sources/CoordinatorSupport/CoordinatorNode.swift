@@ -1,4 +1,18 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
 import AppKit
+
+/// What a coordinator inherits from. On macOS a coordinator is a responder, so it can take
+/// part in the responder chain.
+public typealias CoordinatorSuperclass = NSResponder
+#else
+import Foundation
+
+/// What a coordinator inherits from.
+public typealias CoordinatorSuperclass = NSObject
+#endif
+
+import OSLog
+import SwiftCoordinator
 
 ///
 /// The non-generic base class of every coordinator.
@@ -8,17 +22,20 @@ import AppKit
 /// is added, and every removal path clears the removed coordinator's own subtree and
 /// then its parent.
 ///
-/// Subclass `ViewCoordinator`, `SceneCoordinator` or `AppCoordinator` instead of
-/// this class. Its initializer is internal on purpose, so the tree only ever holds
-/// coordinators, and `Coordinating` can only be adopted by them.
+/// Subclass one of the platform module's coordinators, such as `ViewCoordinator`,
+/// instead of this class. Its initializer is not public on purpose, so the tree only
+/// ever holds coordinators, and `Coordinating` can only be adopted by them.
+///
+/// `Sendable` is spelled out although main-actor isolation implies it: other modules do
+/// not see the implied conformance, and `Router` requires it of the coordinators there.
 ///
 @MainActor
-open class CoordinatorNode: NSResponder {
+open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// The coordinator this one is a child of, if any.
-    public private(set) weak var parent: (any Coordinating)?
+    public private(set) weak var parent: CoordinatorNode?
 
     /// The coordinators this one manages, in the order they were added.
-    public private(set) var children: [any Coordinating] = []
+    public private(set) var children: [CoordinatorNode] = []
 
     /// Observers told about every route this coordinator finishes, in registration
     /// order. Kept here rather than on `Coordinator`, so that reporting does not depend
@@ -54,14 +71,16 @@ open class CoordinatorNode: NSResponder {
         false
     }
 
-    override init() {
+    package override init() {
         super.init()
     }
 
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
     @available(*, unavailable)
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+    #endif
 
     // MARK: Adding children
 
@@ -71,22 +90,22 @@ open class CoordinatorNode: NSResponder {
     /// Adding a coordinator that is already a child does nothing; children are
     /// compared by identity.
     ///
-    public func addChild(_ coordinator: any Coordinating) {
+    public func addChild(_ coordinator: CoordinatorNode) {
         guard !children.contains(where: { $0 === coordinator }) else { return }
-        guard let parentCoordinator = self as? any Coordinating else {
-            // Only `Coordinator` derives from this class, and it is `Coordinating`.
-            assertionFailure("\(identifier) is not Coordinating, so it cannot hold children.")
-            return
-        }
         children.append(coordinator)
-        coordinator.parent = parentCoordinator
+        coordinator.parent = self
     }
 
     // MARK: Removing children
 
     /// Removes `coordinator` from the children, together with its own subtree.
-    public func removeChild(_ coordinator: any Coordinating) {
-        removeChildNode(coordinator)
+    public func removeChild(_ coordinator: CoordinatorNode) {
+        guard let childIndex = children.firstIndex(where: { $0 === coordinator }) else {
+            logger.warning("Couldn't remove coordinator: \(String(describing: coordinator)). It's not a child coordinator.")
+            return
+        }
+        let removedChild = children.remove(at: childIndex)
+        detach(removedChild)
     }
 
     /// Removes every child that is an instance of `type`, together with its subtree.
@@ -105,7 +124,7 @@ open class CoordinatorNode: NSResponder {
 
     /// Removes this coordinator from its parent's children.
     public func removeFromParent() {
-        parent?.removeChildNode(self)
+        parent?.removeChild(self)
     }
 
     ///
@@ -115,8 +134,8 @@ open class CoordinatorNode: NSResponder {
     /// coordinator also calls it when its root window closes.
     ///
     public func removeChildrenIfNeeded() {
-        var retainedChildren: [any Coordinating] = []
-        var removedChildren: [any Coordinating] = []
+        var retainedChildren: [CoordinatorNode] = []
+        var removedChildren: [CoordinatorNode] = []
         for child in children {
             if child.isRemovableFromParent {
                 removedChildren.append(child)
@@ -128,19 +147,10 @@ open class CoordinatorNode: NSResponder {
         removedChildren.forEach(detach)
     }
 
-    private func removeChildNode(_ node: CoordinatorNode) {
-        guard let childIndex = children.firstIndex(where: { $0 === node }) else {
-            logger.warning("Couldn't remove coordinator: \(String(describing: node)). It's not a child coordinator.")
-            return
-        }
-        let removedChild = children.remove(at: childIndex)
-        detach(removedChild)
-    }
-
     /// Tears down a coordinator that has just been taken out of `children`: its own
     /// subtree goes first, then its parent reference is cleared. Every removal path
     /// funnels through here so the tree cannot be left holding a stale parent.
-    private func detach(_ coordinator: any Coordinating) {
+    private func detach(_ coordinator: CoordinatorNode) {
         coordinator.removeAllChildren()
         coordinator.parent = nil
     }
@@ -149,7 +159,7 @@ open class CoordinatorNode: NSResponder {
 
     /// Registers `observer` to be called with every route this coordinator finishes.
     /// Returns the identifier that removes it again.
-    func addCompletedRouteObserver(erasingRouteType observer: @escaping @MainActor (any Routable) -> Void) -> Int {
+    package func addTypeErasedCompletedRouteObserver(_ observer: @escaping @MainActor (any Routable) -> Void) -> Int {
         let identifier = nextCompletedRouteObserverIdentifier
         nextCompletedRouteObserverIdentifier += 1
         completedRouteObservers.append((identifier: identifier, observer: observer))
@@ -163,7 +173,7 @@ open class CoordinatorNode: NSResponder {
 
     /// Tells every completed-route observer about `route`. Not overridable, so no
     /// subclass can cut the observers off.
-    func reportCompletedRoute(_ route: any Routable) {
+    package func reportCompletedRoute(_ route: any Routable) {
         for (_, observer) in completedRouteObservers {
             observer(route)
         }
@@ -172,7 +182,7 @@ open class CoordinatorNode: NSResponder {
     // MARK: Deprecated
 
     @available(*, deprecated, message: "The coordinator tree sets the parent itself. Call addChild(_:) on the parent instead.")
-    public func registerParent(_ coordinator: any Coordinating) {
+    public func registerParent(_ coordinator: CoordinatorNode) {
         parent = coordinator
     }
 

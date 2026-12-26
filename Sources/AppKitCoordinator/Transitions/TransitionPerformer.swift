@@ -1,3 +1,5 @@
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 @available(*, deprecated, message: "Coordinating declares performTransition(_:with:completion:) itself.")
 @MainActor
 public protocol TransitionPerformer<Transition> {
@@ -18,3 +20,5 @@ public protocol TransitionPerformer<Transition> {
     ///
     func performTransition(_ transition: Transition, with options: TransitionOptions, completion: PresentationHandler?)
 }
+
+#endif

@@ -1,5 +1,6 @@
 import RxSwift
 import RxCocoa
+import SwiftCoordinator
 import AppKitCoordinator
 import Foundation
 
@@ -69,6 +70,8 @@ extension ReactiveRouter {
     }
 }
 
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+
 @MainActor
 public struct ReactiveCoordinator<Route: Routable, Transition: TransitionProtocol> {
     public let base: Coordinator<Route, Transition>
@@ -129,3 +132,5 @@ extension ReactiveCoordinator {
         completedRoutes
     }
 }
+
+#endif
