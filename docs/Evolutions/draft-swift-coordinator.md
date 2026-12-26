@@ -283,13 +283,15 @@ open class CoordinatorNode: CoordinatorSuperclass {
     public func removeFromParent()
     public func removeChildrenIfNeeded()
 
-    // Adds the coordinators among `presentables` and holds them until the matching call to release.
-    package func holdChildren(of presentables: [any Presentable]) -> [CoordinatorNode]
-    package func releaseChildren(_ heldChildren: [CoordinatorNode])
+    // Adopts the coordinators among `presentables` that have no parent, and holds all of them until
+    // the hold is ended or released.
+    package func holdChildren(of presentables: [any Presentable]) -> ChildHold
+    package var isHeld: Bool { get }
 }
 ```
 
-- 持有按计数：同一个子节点可以同时出现在两次进行中的转场里，两次都释放后才参与剪枝。显式的 `removeChild` / `removeAllChildren` 不受持有限制。
+- **一个协调器只有一个父节点。** 显式 `addChild` 把它从旧父节点移过来，子树不动；转场只收养还没有父节点的协调器，已有父节点的留在原处、只加持有。
+- 每次转场持有一个 `ChildHold`，记在被持有的协调器自己身上（弱引用），所有持有都结束后才参与剪枝；转场被丢弃时持有随之失效。显式的 `removeChild` / `removeAllChildren` 不受持有限制，并清掉它身上的全部持有。
 - 窗口关闭时 `SceneCoordinator` 的自动脱离也遵守持有：被父协调器的转场持有时先不脱离，等那次转场结束再剪。
 - `init()` 是 `package`，库外不能直接继承 `CoordinatorNode`，只能继承平台模块里的协调器，与现状一致。
 - `Coordinating` 留在两个平台模块里各一份：它的关联类型 `Transition` 在两端要求不同。
@@ -373,9 +375,11 @@ extension Transition where ViewController: UIPageViewController {
 
 `present` 靠 UIKit 怎样对待 completion 闭包来判断结果：推迟时 UIKit 一直持有它，之后调用；拒绝、或呈现没完成就被关掉时，UIKit 不调用就释放它。库把闭包包进 `FallbackCompletion`，释放而未调用时记警告并在主线程稍后一轮收尾，不送 `presented(from:)`。分页被 UIKit 忽略的换页也用它。被呈现者已在别处呈现时 UIKit 会抛异常，库在调用前拦下。`show` / `showDetail` 没有容器接手时改走同一条呈现路径。
 
-`performTransition` 与 `trigger` 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。AppKit 端的 `trigger` 同样改为强引用。`.route(_:on:)` 指向自己或祖先时不把它加为子节点，否则树会成环；这条规则放在共用的 `CoordinatorNode` 里，两端都有效。
+`performTransition` 与 `trigger` 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。AppKit 端的 `trigger` 同样改为强引用。`.route(_:on:)` 指向自己或祖先时不把它加为子节点，否则树会成环；这条规则放在共用的 `CoordinatorNode` 里，两端都有效。`.route(_:on:)` 的 `presentables` 只列被转交的协调器，它那条转场要展示的由它自己收养。
 
-导航栈的四种操作共用一个内部方法：执行改动，若 `transitionCoordinator` 存在且这次带动画，就在它的 completion 里收尾（交互取消也算结束），否则立即收尾。`set(_:for:)` 与 `show(_:)` 没有系统回调，改完即收尾。
+容器内容的改动（push、pop、set、`show`、`showDetail`、切换标签）共用一个内部实现，因为 UIKit 在别的转场进行中时会推迟改动：改动前记下已有的 `transitionCoordinator`；改动后已经到位、又没有属于自己的动画就立即收尾，有就等它结束；还没到位就等前一个转场结束再看一次。每条路径都会终止，确认改动没有发生时记警告并收尾。
+
+返回手势：导航控制器的 delegate 只要实现了 `navigationController(_:animationControllerFor:from:to:)`，哪怕返回 `nil`，UIKit 就关掉自己的侧滑返回。所以 `NavigationAnimationDelegate` 平时不声明这个方法，只在用到自定义动画、或用户的 delegate 实现了它时才声明，并在那期间接管手势。`set(_:for:)` 与 `show(_:)` 没有系统回调，改完即收尾。
 
 ### UIKitCoordinator 的协调器
 
@@ -527,17 +531,19 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 宿主不在窗口里时，present 照样 completion 并记警告，`.multiple` 的下一步照常执行
      - 宿主 App 里显示窗口后，present 与 dismiss 都能完成
    - 验收：包的 scheme 以 `platform=macOS,variant=Mac Catalyst` 跑 `xcodebuild test`，再在 `TestHost` 里跑需要窗口的测试（都带 10 分钟时限） → 退出码 0
-   - 证据：Catalyst 包测试 `-only-testing:UIKitCoordinatorTests` → 退出码 0，136 条；`TestHost` → 退出码 0，39 条，其中呈现 14 条。两者覆盖步骤 5–7
+   - 证据：Catalyst 包测试 `-only-testing:UIKitCoordinatorTests` → 退出码 0，136 条；`TestHost` → 退出码 0，39 条，其中呈现 11 条。两者覆盖步骤 5–7
 6. **导航与分栏（完成）** —— 改动地图 `Navigation/`、`Split/`
    - 依赖：步骤 5
    - 行为：
      - 带动画的 push 在动画结束后才 completion，被推入者收到 `presented(from:)`
      - 不带动画的 push、pop、set 立即 completion
+     - 默认情形、用自定义动画、用户的 delegate 提供动画时，侧滑返回都能用
      - 用户侧滑返回后，被移出栈的协调器从子节点里消失
+     - 别的转场还在进行时触发的改动，等它真正完成后才 completion，协调器不会被提前剪掉
      - 用户通过 `delegate` 设置的导航 delegate 照常收到回调
      - `.set(_:for:)` 设置指定列，`.show(_:)` 在折叠的分栏里把该列带到前面
    - 验收：同步骤 5 的命令 → 退出码 0
-   - 证据：同步骤 5 的两次运行；窗口测试覆盖带动画的 push、返回按钮后剪枝、折叠分栏时 `.show(.secondary)`。真实手指侧滑没有自动测试，由 RV 提案在模拟器里验收
+   - 证据：同步骤 5 的两次运行；窗口测试覆盖带动画的 push、返回按钮后剪枝、折叠分栏时 `.show(.secondary)`。侧滑返回用最小 app 在 iPhone 模拟器（iOS 26.5、27.2）上划过，三种情形都返回
 7. **标签页与分页（完成）** —— 改动地图 `Tab/`、`Page/`
    - 依赖：步骤 5
    - 行为：
@@ -621,4 +627,6 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 | 2026-12-26 | `present` 被拒绝时由库收尾 | 小实验查明 UIKit 此时不调用 completion，会让整串转场停住 |
 | 2026-12-26 | `present` 区分推迟与拒绝 | 宿主正在转场时呈现只是推迟，此刻 `presentingViewController` 也是 `nil`；改为看 completion 闭包是否被释放，窗口测试证实三种情况都成立 |
 | 2026-12-26 | 窗口测试用 Catalyst 加宿主 App | 实测成立，不需要为库的测试启动 iOS 模拟器 |
+| 2026-12-26 | 协调器只有一个父节点，持有按次计 | 自审发现同一协调器会同时挂在两个父节点下，任一方移除都拆掉它的子树；两次转场的持有也会互相扣掉 |
+| 2026-12-26 | 动画方法按需声明 | RV 在 iPhone 模拟器上侧滑返回失效，逐个变体试出 UIKit 只看 delegate 有没有实现该方法 |
 | 2026-12-26 | Accepted | 用户批准，开始实现；可选工序改为再加两道：每步交给 subagent、几步同时做（步骤 6、7、9） |
