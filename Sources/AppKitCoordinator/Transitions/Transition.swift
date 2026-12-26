@@ -48,7 +48,7 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
     ///
     /// - Parameters:
     ///   - presentables: What the transition shows. Coordinators among them become
-    ///     children of the performing coordinator.
+    ///     children of the performing coordinator, unless they have a parent already.
     ///   - perform: Performs the transition. Call `completion` exactly once on every
     ///     path, early returns included; a `.multiple` chain stalls on a dropped
     ///     completion.

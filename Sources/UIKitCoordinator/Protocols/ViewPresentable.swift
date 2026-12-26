@@ -29,6 +29,9 @@ extension ViewPresentable {
     /// This method sets the rootViewController of the window and makes it key and visible.
     /// Furthermore, it calls `presented(from:)` with the window as its parameter.
     ///
+    /// What the previous root presents is dismissed. The new root can be among it, for example
+    /// a presented flow that takes over the window: only its presentation ends then.
+    ///
     /// - Parameter window:
     ///     The window to set the root of.
     ///
@@ -39,20 +42,34 @@ extension ViewPresentable {
     ///     a subclass anyway.
     ///
     public func setRoot(for window: UIWindow) {
-        let previousRoot = window.rootViewController
-        window.rootViewController = viewController
+        let newRoot = viewController
+        let previousRoot = window.rootViewController === newRoot ? nil : window.rootViewController
+
+        // UIKit takes the outgoing root's view out of the window on its own, but dismissing what
+        // that root presented can put it back. So it is removed afterwards — unless the
+        // application has given the root a new place in the meantime.
+        let removePreviousRootView: @MainActor () -> Void = {
+            guard let previousRoot, previousRoot.parent == nil, window.rootViewController !== previousRoot else { return }
+            previousRoot.viewIfLoaded?.removeFromSuperview()
+        }
+
+        // Before it becomes the root, because UIKit takes what it dismisses off the screen. It
+        // may do so only after this method has returned, and then the root has to be set again.
+        newRoot.presentingViewController?.dismiss(animated: false) {
+            removePreviousRootView()
+            guard window.rootViewController === newRoot, newRoot.viewIfLoaded?.window !== window else { return }
+            window.rootViewController = nil
+            window.rootViewController = newRoot
+        }
+
+        window.rootViewController = newRoot
         window.makeKeyAndVisible()
         notifyPresented(from: window)
 
-        // UIKit takes the outgoing root's view out of the window on its own, but not what
-        // that root presented: those views stay in the window, and keep the outgoing root
-        // alive. Dismissing them can put the root's view back, so remove it afterwards —
-        // unless the application has given the root a new place in the meantime.
-        guard let previousRoot, previousRoot !== viewController, previousRoot.presentedViewController != nil else { return }
-        previousRoot.dismiss(animated: false) {
-            guard previousRoot.parent == nil, window.rootViewController !== previousRoot else { return }
-            previousRoot.viewIfLoaded?.removeFromSuperview()
-        }
+        // What the outgoing root presented stays in the window otherwise, and keeps that root
+        // alive.
+        guard let previousRoot, let presentedViewController = previousRoot.presentedViewController, !presentedViewController.isBeingDismissed else { return }
+        previousRoot.dismiss(animated: false, completion: removePreviousRootView)
     }
 }
 

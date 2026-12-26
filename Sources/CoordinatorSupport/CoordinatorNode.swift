@@ -18,9 +18,9 @@ package import SwiftCoordinator
 /// The non-generic base class of every coordinator.
 ///
 /// It owns the coordinator tree, so the tree's rules hold for every coordinator
-/// whatever its route and transition types: a child gets its parent the moment it
-/// is added, and every removal path clears the removed coordinator's own subtree and
-/// then its parent.
+/// whatever its route and transition types: a coordinator has one parent at a time and
+/// gets it the moment it is added, and every removal path clears the removed
+/// coordinator's own subtree and then its parent.
 ///
 /// Subclass one of the platform module's coordinators, such as `ViewCoordinator`,
 /// instead of this class. Its initializer is not public on purpose, so the tree only
@@ -37,10 +37,13 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// The coordinators this one manages, in the order they were added.
     public private(set) var children: [CoordinatorNode] = []
 
-    /// How many transitions in progress hold each child. A child without an entry is
-    /// not held. An entry goes away with the child, so an identifier cannot outlive the
-    /// object it stands for.
-    private var childHoldCounts: [ObjectIdentifier: Int] = [:]
+    private struct HoldReference {
+        weak var hold: ChildHold?
+    }
+
+    /// The holds on this coordinator. Kept here rather than in the parent, because every
+    /// parent has to respect them, whichever coordinator's transition they belong to.
+    private var holdReferences: [HoldReference] = []
 
     /// Observers told about every route this coordinator finishes, in registration
     /// order. Kept here rather than on `Coordinator`, so that reporting does not depend
@@ -95,16 +98,21 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     ///
     /// Adds `coordinator` as a child and makes this coordinator its parent.
     ///
+    /// A coordinator has one parent. One that is the child of another coordinator moves
+    /// here, together with its own children.
+    ///
     /// Adding a coordinator that is already a child does nothing; children are
     /// compared by identity. Neither this coordinator nor one above it can become a
     /// child: that logs a warning and changes nothing.
     ///
     public func addChild(_ coordinator: CoordinatorNode) {
-        guard !children.contains(where: { $0 === coordinator }) else { return }
+        guard coordinator.parent !== self else { return }
         guard !isSelfOrAncestor(coordinator) else {
             logger.warning("Couldn't add coordinator: \(String(describing: coordinator)). It is this coordinator or one above it.")
             return
         }
+        // Not a removal: the coordinator keeps its subtree and its holds.
+        coordinator.parent?.children.removeAll { $0 === coordinator }
         children.append(coordinator)
         coordinator.parent = self
     }
@@ -121,49 +129,42 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     // MARK: Holding children during a transition
 
     ///
-    /// Adds the coordinators among `presentables` as children and holds them:
-    /// `removeChildrenIfNeeded()` keeps a held child whatever its
+    /// Holds the coordinators among `presentables`, and adds those without a parent as
+    /// children: `removeChildrenIfNeeded()` keeps a held coordinator whatever its
     /// `isRemovableFromParent` says.
     ///
-    /// Call it before a transition starts, and pass the result to
-    /// `releaseChildren(_:)` when that transition completes. Until then the
-    /// coordinators the transition has yet to show are not on screen, so another route
-    /// finishing in the meantime would otherwise prune them.
+    /// Call it before a transition starts, keep the result, and end it when that
+    /// transition completes. Until then the coordinators the transition has yet to show
+    /// are not on screen, so another route finishing in the meantime would otherwise
+    /// prune them.
     ///
-    /// Holds are counted: a child held by two transitions is pruned only after both
-    /// have released it.
+    /// A coordinator that has a parent stays with it: a transition does not take
+    /// coordinators away from others.
     ///
     /// Skips this coordinator and those above it. A transition can hand over to one of
     /// them with `.route(_:on:)`, and it must not become a child of its own descendant.
     ///
-    package func holdChildren(of presentables: [any Presentable]) -> [CoordinatorNode] {
-        let heldChildren = presentables.compactMap { $0 as? CoordinatorNode }.filter { !isSelfOrAncestor($0) }
-        for child in heldChildren {
-            addChild(child)
-            childHoldCounts[ObjectIdentifier(child), default: 0] += 1
+    package func holdChildren(of presentables: [any Presentable]) -> ChildHold {
+        let coordinators = presentables.compactMap { $0 as? CoordinatorNode }.filter { !isSelfOrAncestor($0) }
+        for coordinator in coordinators where coordinator.parent == nil {
+            addChild(coordinator)
         }
-        return heldChildren
+        return ChildHold(on: coordinators)
     }
 
-    ///
-    /// Ends the hold that the matching call to `holdChildren(of:)` started. Removes
-    /// nothing itself; call `removeChildrenIfNeeded()` afterwards.
-    ///
-    /// Removing a child explicitly ends its holds at once, so a child that is no longer
-    /// held is skipped.
-    ///
-    package func releaseChildren(_ heldChildren: [CoordinatorNode]) {
-        for child in heldChildren {
-            guard let holdCount = childHoldCounts[ObjectIdentifier(child)] else { continue }
-            childHoldCounts[ObjectIdentifier(child)] = holdCount > 1 ? holdCount - 1 : nil
-        }
+    /// Whether anything holds this coordinator, for example a transition in progress that
+    /// is about to show it.
+    package var isHeld: Bool {
+        holdReferences.contains { $0.hold != nil }
     }
 
-    /// Whether a transition of the parent that is still in progress holds this
-    /// coordinator.
-    package var isHeldByParent: Bool {
-        guard let parent else { return false }
-        return parent.childHoldCounts[ObjectIdentifier(self)] != nil
+    fileprivate func addHold(_ hold: ChildHold) {
+        holdReferences.removeAll { $0.hold == nil }
+        holdReferences.append(HoldReference(hold: hold))
+    }
+
+    fileprivate func removeHold(_ hold: ChildHold) {
+        holdReferences.removeAll { $0.hold == nil || $0.hold === hold }
     }
 
     // MARK: Removing children
@@ -198,8 +199,8 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     }
 
     ///
-    /// Removes every child whose `isRemovableFromParent` is `true`, except those a
-    /// transition in progress is about to show.
+    /// Removes every child whose `isRemovableFromParent` is `true`, except those that are
+    /// held, for example because a transition in progress is about to show them.
     ///
     /// Coordinators call this when each of their transitions completes, and a scene
     /// coordinator also calls it when its root window closes.
@@ -208,7 +209,7 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
         var retainedChildren: [CoordinatorNode] = []
         var removedChildren: [CoordinatorNode] = []
         for child in children {
-            if childHoldCounts[ObjectIdentifier(child)] == nil, child.isRemovableFromParent {
+            if !child.isHeld, child.isRemovableFromParent {
                 removedChildren.append(child)
             } else {
                 retainedChildren.append(child)
@@ -222,7 +223,8 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// end, its own subtree goes, then its parent reference is cleared. Every removal
     /// path funnels through here so the tree cannot be left holding a stale parent.
     private func detach(_ coordinator: CoordinatorNode) {
-        childHoldCounts[ObjectIdentifier(coordinator)] = nil
+        guard coordinator.parent === self else { return }
+        coordinator.holdReferences.removeAll()
         coordinator.removeAllChildren()
         coordinator.parent = nil
     }
@@ -248,6 +250,48 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     package func reportCompletedRoute(_ route: any Routable) {
         for (_, observer) in completedRouteObservers {
             observer(route)
+        }
+    }
+}
+
+///
+/// Keeps coordinators from being pruned while something still needs them, such as a
+/// transition that is about to show them.
+///
+/// Each hold is on its own: ending one says nothing about the others on the same
+/// coordinator. It lasts until `end()`, until the hold object is released, so that a
+/// transition that is dropped cannot hold a coordinator forever, or until the coordinator
+/// is removed from its parent explicitly. It does not keep the coordinators alive.
+///
+@MainActor
+package final class ChildHold {
+    private struct CoordinatorReference {
+        weak var coordinator: CoordinatorNode?
+    }
+
+    private var coordinatorReferences: [CoordinatorReference]
+
+    package init(on coordinators: [CoordinatorNode]) {
+        coordinatorReferences = coordinators.map { CoordinatorReference(coordinator: $0) }
+        for coordinator in coordinators {
+            coordinator.addHold(self)
+        }
+    }
+
+    ///
+    /// Ends the hold, and lets the parents of the coordinators prune.
+    ///
+    /// Those need not include the coordinator that has just finished a transition, and may
+    /// never finish one of their own again.
+    ///
+    package func end() {
+        let coordinators = coordinatorReferences.compactMap { $0.coordinator }
+        coordinatorReferences.removeAll()
+        for coordinator in coordinators {
+            coordinator.removeHold(self)
+        }
+        for coordinator in coordinators {
+            coordinator.parent?.removeChildrenIfNeeded()
         }
     }
 }

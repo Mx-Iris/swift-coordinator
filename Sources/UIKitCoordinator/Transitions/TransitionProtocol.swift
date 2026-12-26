@@ -23,7 +23,7 @@ public protocol TransitionProtocol<ViewController> {
     associatedtype ViewController: UIViewController
 
     /// What the transition shows to the user. Coordinators among them become children
-    /// of the coordinator performing the transition.
+    /// of the coordinator performing the transition, unless they have a parent already.
     var presentables: [any Presentable] { get }
 
     /// The animation the transition uses, or `nil` when it uses UIKit's own. An

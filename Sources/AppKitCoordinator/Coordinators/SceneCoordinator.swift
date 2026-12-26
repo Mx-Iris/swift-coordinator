@@ -95,9 +95,9 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
 
     open override func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        let heldChildren = holdChildren(of: transition.presentables)
+        let childHold = holdChildren(of: transition.presentables)
         transition.perform(on: rootWindowController, in: rootWindowController.contentViewController as? Transition.ViewController, with: options) { [weak self] in
-            self?.releaseChildren(heldChildren)
+            childHold.end()
             self?.removeChildrenIfNeeded()
             #if StateRestoration
             self?.invalidateRestorationStateIfNeeded()
@@ -149,7 +149,7 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
             // The same check the parent prunes with, so an override that keeps the
             // scene holds here too. A transition in progress that is about to show the
             // scene also keeps it; the parent prunes it when that transition completes.
-            if self.parent != nil, !self.isHeldByParent, self.isRemovableFromParent {
+            if self.parent != nil, !self.isHeld, self.isRemovableFromParent {
                 self.removeFromParent()
             }
         }

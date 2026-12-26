@@ -91,12 +91,12 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
     /// `completion`.
     ///
     open func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
-        let heldChildren = holdChildren(of: transition.presentables)
+        let childHold = holdChildren(of: transition.presentables)
         // Strong on purpose: after a coordinator dismisses itself, pruning makes its parent
         // drop it, and the parent is often the only one retaining it. The rest of the
         // completion still has to run.
         transition.perform(on: rootViewController, with: options) {
-            self.releaseChildren(heldChildren)
+            childHold.end()
             self.removeChildrenIfNeededUpToRoot()
             completion?()
         }

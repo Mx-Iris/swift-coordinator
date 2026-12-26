@@ -18,7 +18,8 @@ public typealias NavigationTransition = Transition<UINavigationController>
 
 // An animated change completes once its animation has ended, whether it finished or an
 // interactive one was cancelled. Without animation, or outside a window, where nothing is ever
-// animated, it completes at once.
+// animated, it completes at once. A change UIKit puts off, because it is performing a transition
+// that it cannot preempt, completes after that.
 extension Transition where ViewController: UINavigationController {
     ///
     /// Pushes a presentable onto the navigation stack.
@@ -62,7 +63,12 @@ extension Transition where ViewController: UINavigationController {
         Self(animation: animation?.dismissalAnimation) { context, completion in
             let navigationController = context.viewController
             navigationController.setAnimation(animation, for: [navigationController.topViewController])
-            navigationController.changeStackForTransition(animated: navigationController.animatesStackChanges(with: context.options), completion: completion) { isAnimated in
+            let poppedViewController = navigationController.viewControllers.dropFirst().last
+            navigationController.changeStackForTransition(
+                animated: navigationController.animatesStackChanges(with: context.options),
+                isInPlace: { poppedViewController.map { !navigationController.viewControllers.contains($0) } ?? true },
+                completion: completion
+            ) { isAnimated in
                 _ = navigationController.popViewController(animated: isAnimated)
             }
         }
@@ -90,7 +96,11 @@ extension Transition where ViewController: UINavigationController {
                 return
             }
             navigationController.setAnimation(animation, for: [navigationController.topViewController, destinationViewController])
-            navigationController.changeStackForTransition(animated: navigationController.animatesStackChanges(with: context.options), completion: completion) { isAnimated in
+            navigationController.changeStackForTransition(
+                animated: navigationController.animatesStackChanges(with: context.options),
+                isInPlace: { navigationController.viewControllers.last === destinationViewController },
+                completion: completion
+            ) { isAnimated in
                 _ = navigationController.popToViewController(destinationViewController, animated: isAnimated)
             }
         }
@@ -108,7 +118,11 @@ extension Transition where ViewController: UINavigationController {
         Self(animation: animation?.dismissalAnimation) { context, completion in
             let navigationController = context.viewController
             navigationController.setAnimation(animation, for: [navigationController.topViewController])
-            navigationController.changeStackForTransition(animated: navigationController.animatesStackChanges(with: context.options), completion: completion) { isAnimated in
+            navigationController.changeStackForTransition(
+                animated: navigationController.animatesStackChanges(with: context.options),
+                isInPlace: { navigationController.viewControllers.count <= 1 },
+                completion: completion
+            ) { isAnimated in
                 _ = navigationController.popToRootViewController(animated: isAnimated)
             }
         }
@@ -131,7 +145,12 @@ extension Transition where ViewController: UINavigationController {
             let navigationController = context.viewController
             let viewControllers = presentables.map { $0.viewController }
             navigationController.setAnimation(animation, for: viewControllers)
-            navigationController.changeStackForTransition(showing: presentables, animated: navigationController.animatesStackChanges(with: context.options), completion: completion) { isAnimated in
+            navigationController.changeStackForTransition(
+                showing: presentables,
+                animated: navigationController.animatesStackChanges(with: context.options),
+                isInPlace: { navigationController.viewControllers == viewControllers },
+                completion: completion
+            ) { isAnimated in
                 navigationController.setViewControllers(viewControllers, animated: isAnimated)
             }
         }
@@ -155,30 +174,32 @@ extension UINavigationController {
 
     ///
     /// Changes the stack with `change`, and once that has ended delivers the presentation
-    /// callback to `presentables` and calls `completion`.
+    /// callback to `presentables` and calls `completion`. See `ContainerChange` for when it has.
     ///
-    /// Without animation the change ends at once: a transition coordinator found then belongs
-    /// to another transition, such as the presentation of the navigation controller itself.
+    /// - Parameter isInPlace: Whether the stack has changed. By default, whether it contains
+    ///   `presentables`.
     ///
     package func changeStackForTransition(
         showing presentables: [any ViewPresentable] = [],
         animated: Bool,
+        isInPlace: (@MainActor () -> Bool)? = nil,
         completion: @escaping PresentationHandler,
         change: (_ isAnimated: Bool) -> Void
     ) {
-        change(animated)
-        let finish: PresentationHandler = {
-            // An interactive push that was cancelled has shown nothing.
-            for presentable in presentables where self.viewControllers.contains(presentable.viewController) {
-                presentable.notifyPresented(from: self)
-            }
-            completion()
-        }
-        if animated {
-            performAfterTransitionInProgress(finish)
-        } else {
-            finish()
-        }
+        ContainerChange.perform(
+            in: self,
+            isAnimated: animated,
+            isInPlace: isInPlace ?? { presentables.allSatisfy { self.viewControllers.contains($0.viewController) } },
+            completion: {
+                // One that UIKit refused, or an interactive push that was cancelled, has shown
+                // nothing.
+                for presentable in presentables where self.viewControllers.contains(presentable.viewController) {
+                    presentable.notifyPresented(from: self)
+                }
+                completion()
+            },
+            change: { change(animated) }
+        )
     }
 
     /// Makes `viewControllers` use `animation`, unless it is `nil`.

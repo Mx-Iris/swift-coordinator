@@ -1106,7 +1106,9 @@ final class CoordinatorTests: XCTestCase {
     }
 
     func testSetRootOfAModalWindowOfTheOutgoingRootKeepsItOnScreen() throws {
-        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { _ in .modalWindow }
+        // AppKit begins the modal loop only in the next turn of the run loop, and raises an
+        // exception when the window is dismissed before that.
+        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen(performedIn: .modalPanel) { _ in .modalWindow }
     }
 
     func testSetRootOfAPopoverOfTheOutgoingRootKeepsItOnScreen() throws {
@@ -1114,6 +1116,7 @@ final class CoordinatorTests: XCTestCase {
     }
 
     private func assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen(
+        performedIn runLoopMode: RunLoop.Mode = .default,
         mode: (_ outgoingRootView: NSView) -> ViewPresentationMode,
         file: StaticString = #filePath,
         line: UInt = #line
@@ -1132,7 +1135,9 @@ final class CoordinatorTests: XCTestCase {
         BasicViewTransition.present(incomingRoot, mode: mode(outgoingRoot.view)).perform(on: nil, in: outgoingRoot, with: .default, completion: nil)
         XCTAssertNotNil(incomingRoot.presentingViewController, file: file, line: line)
 
-        incomingRoot.setRoot(for: window)
+        RunLoop.main.perform(inModes: [runLoopMode]) {
+            MainActor.assumeIsolated { incomingRoot.setRoot(for: window) }
+        }
         // Ending a presentation is animated.
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 

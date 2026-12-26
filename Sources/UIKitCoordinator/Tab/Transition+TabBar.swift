@@ -113,7 +113,8 @@ extension ViewControllerAnimation {
 extension UITabBarController {
     ///
     /// Runs `changes`, which sets or selects tabs, and calls `completion` once the animation
-    /// between the tabs has ended, or at once when there is none.
+    /// between the tabs has ended, or at once when there is none. A transition that was in
+    /// progress before is not waited for.
     ///
     /// - Parameter selectedViewController: The tab `changes` selects. `animation` is set as its
     ///   `transitioningDelegate`, which is where `TabBarAnimationDelegate` looks it up.
@@ -138,8 +139,8 @@ extension UITabBarController {
             completion()
             return
         }
-        changes()
-        performAfterTransitionInProgress(completion)
+        // UIKit never puts off a change of tabs.
+        ContainerChange.perform(in: self, isAnimated: true, isInPlace: { true }, completion: completion, change: changes)
     }
 
     ///

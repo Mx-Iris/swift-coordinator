@@ -27,6 +27,9 @@ package final class InteractivePopGestureHandler: NSObject {
 
     /// The animation of the pop in progress. `nil` while UIKit's target handles the gesture.
     private var popAnimation: (any TransitionAnimation)?
+
+    /// The one `popAnimation` got when the gesture began.
+    private var interactionController: (any PercentDrivenInteractionController)?
     private var hasReplacedSystemTarget = false
 
     package init(gestureRecognizer: UIGestureRecognizer, animationDelegate: NavigationAnimationDelegate) {
@@ -77,25 +80,32 @@ package final class InteractivePopGestureHandler: NSObject {
     private func handlePopGesture(_ gestureRecognizer: UIGestureRecognizer) {
         guard let popAnimation, let animationDelegate, let panGestureRecognizer = gestureRecognizer as? UIPanGestureRecognizer else { return }
         let transitionProgress = progress(of: panGestureRecognizer)
+        if panGestureRecognizer.state == .began {
+            popAnimation.start()
+            interactionController = popAnimation.interactionController
+            _ = animationDelegate.navigationController?.popViewController(animated: true)
+            return
+        }
+        // Another one belongs to a later transition with the same animation.
+        guard popAnimation.interactionController === interactionController else { return }
 
         switch panGestureRecognizer.state {
-        case .began:
-            popAnimation.start()
-            _ = animationDelegate.navigationController?.popViewController(animated: true)
         case .changed:
-            popAnimation.interactionController?.update(transitionProgress)
+            interactionController?.update(transitionProgress)
         case .ended:
             let velocity = panGestureRecognizer.velocity(in: panGestureRecognizer.view).x * trailingDirection(of: panGestureRecognizer)
             if velocity > animationDelegate.velocityThreshold || transitionProgress > animationDelegate.transitionProgressThreshold {
-                popAnimation.interactionController?.finish()
+                interactionController?.finish()
             } else {
-                popAnimation.interactionController?.cancel()
+                interactionController?.cancel()
             }
             popAnimation.cleanup()
+            interactionController = nil
         case .cancelled, .failed:
-            popAnimation.interactionController?.cancel()
+            interactionController?.cancel()
             popAnimation.cleanup()
-        case .possible:
+            interactionController = nil
+        case .began, .possible:
             break
         @unknown default:
             break

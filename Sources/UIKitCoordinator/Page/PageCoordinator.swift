@@ -33,9 +33,9 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
     ///
     public let dataSource: any UIPageViewControllerDataSource
 
-    /// The children held because the data source still has their page. The view controllers of
-    /// pages that are not being shown have no parent, so the children would be pruned.
-    private var heldPageCoordinators: [CoordinatorNode] = []
+    /// The hold on the coordinators whose page the data source still has. The view controllers of
+    /// pages that are not being shown have no parent, so the coordinators would be pruned.
+    private var pageCoordinatorHold: ChildHold?
 
     // MARK: Initialization
 
@@ -180,8 +180,8 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
             else { continue }
             pageCoordinators.append(coordinator)
         }
-        releaseChildren(heldPageCoordinators)
-        heldPageCoordinators = holdChildren(of: pageCoordinators.compactMap { $0 as? any Presentable })
+        // The previous hold lapses. Whom it held is pruned once the transition has completed.
+        pageCoordinatorHold = holdChildren(of: pageCoordinators.compactMap { $0 as? any Presentable })
     }
 }
 

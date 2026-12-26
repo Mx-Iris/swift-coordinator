@@ -14,25 +14,6 @@ import SwiftCoordinator
 import CoordinatorSupport
 
 extension UIViewController {
-    // MARK: Waiting for a transition
-
-    ///
-    /// Calls `action` once the transition this view controller takes part in has ended,
-    /// finished or cancelled, or at once when there is none.
-    ///
-    /// For container changes UIKit reports no completion for, such as a push. Call it
-    /// right after the change: by then an animated change has its transition coordinator.
-    ///
-    func performAfterTransitionInProgress(_ action: @escaping PresentationHandler) {
-        guard let transitionCoordinator else {
-            action()
-            return
-        }
-        transitionCoordinator.animate(alongsideTransition: nil) { _ in
-            action()
-        }
-    }
-
     // MARK: Presenting
 
     ///
