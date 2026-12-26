@@ -287,6 +287,7 @@ open class CoordinatorNode: CoordinatorSuperclass {
 ```
 
 - 持有按计数：同一个子节点可以同时出现在两次进行中的转场里，两次都释放后才参与剪枝。显式的 `removeChild` / `removeAllChildren` 不受持有限制。
+- 窗口关闭时 `SceneCoordinator` 的自动脱离也遵守持有：被父协调器的转场持有时先不脱离，等那次转场结束再剪。
 - `init()` 是 `package`，库外不能直接继承 `CoordinatorNode`，只能继承平台模块里的协调器，与现状一致。
 - `Coordinating` 留在两个平台模块里各一份：它的关联类型 `Transition` 在两端要求不同。
 
@@ -475,14 +476,14 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
 
 ## 落地步骤
 
-1. **建仓，模块改名** —— 改动地图 `Package.swift`、三个目录改名
+1. **建仓，模块改名（完成）** —— 改动地图 `Package.swift`、三个目录改名
    - 依赖：无
    - 行为：
      - 新仓库带着 CocoaCoordinator 的全部提交历史，没有旧 tag
      - 产品为 `AppKitCoordinator` 与 `RxCoordinator`，弃用 API 仍在，原有测试只改 import 就全部通过
    - 验收：在新仓库跑 `swift test` 与 `swift test --traits StateRestoration` → 两次退出码 0，测试数与 CocoaCoordinator 相同；`git log --oneline | wc -l` 不少于 78，`git tag` 为空
-   - 证据：
-2. **抽出 `SwiftCoordinator` 与 `CoordinatorSupport`** —— 改动地图两个新模块
+   - 证据：与步骤 2–4 一起验证（改名漏了一处，步骤 2 补上，单独这一步编不过）。`git log --oneline | wc -l` → 82，`git tag` 为空；`swift test` 两种配置 → 退出码 0
+2. **抽出 `SwiftCoordinator` 与 `CoordinatorSupport`（完成）** —— 改动地图两个新模块
    - 依赖：步骤 1
    - 行为：
      - 只 import `SwiftCoordinator` 就能声明路由、实现一个自定义路由器
@@ -490,15 +491,15 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - `any Router<Route>` 可以直接当 `Sendable` 值传递
      - 路由枚举可以在非主线程比较与编码
    - 验收：`swift build --target SwiftCoordinator` → 退出码 0；`swift test --filter SwiftCoordinatorTests` → 退出码 0，且往核心里临时加一行 `import AppKit` 时边界测试失败
-   - 证据：
-3. **删掉弃用 API** —— 改动地图「34 处弃用声明」、状态恢复改名
+   - 证据：`SwiftCoordinatorTests` 7 个测试通过；往 `Router.swift` 加 `import AppKit` 后 `CoreBoundaryTests` → 退出码 1，`the core module imports no user interface framework` 失败
+3. **删掉弃用 API（完成）** —— 改动地图「34 处弃用声明」、状态恢复改名
    - 依赖：步骤 2
    - 行为：
      - 自定义路由器只实现 `trigger(_:with:completion:)` 即可，漏写会编译报错而不是运行时无限递归
      - 状态恢复在新的键名下照常存取路由
    - 验收：`grep -rn "deprecated" Sources` → 没有输出；两种 trait 配置的 `swift test` → 退出码 0
-   - 证据：
-4. **协调器树：换类型，转场中的子节点不剪；AppKit 端加 `perform(_:)`** —— 改动地图 `CoordinatorNode`、`Transition+Init`
+   - 证据：`grep -rn "deprecated" Sources` → 没有输出；`swift test` → 退出码 0，92 个测试；`--traits StateRestoration` → 退出码 0，114 个。漏写 `trigger` 的路由器类型检查报 `does not conform to protocol 'Router'`
+4. **协调器树：换类型，转场中的子节点不剪；AppKit 端加 `perform(_:)`（完成）** —— 改动地图 `CoordinatorNode`、`Transition+Init`
    - 依赖：步骤 2
    - 行为：
      - 转场还没结束时，另一条路由完成不会剪掉它要展示的协调器
@@ -506,7 +507,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 转场进行中显式 `removeChild` 立即生效
      - `.multiple(.a, .perform { … }, .b)` 按顺序执行中间的代码
    - 验收：先写第一条的测试并看到它在旧实现上失败，再改实现 → `swift test` 退出码 0
-   - 证据：
+   - 证据：去掉 `holdChildren(of:)` 里计数的一行 → 退出码 1，三种协调器、两次转场、关窗五条测试失败；恢复后随步骤 3 的两次 `swift test` 通过
 5. **UIKit 基础：转场、`ViewCoordinator`、呈现、嵌入、重定向路由器** —— 改动地图 `UIKitCoordinator` 前六行
    - 依赖：步骤 4
    - 行为：
