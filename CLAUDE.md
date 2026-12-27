@@ -25,6 +25,10 @@ perl -e 'alarm shift @ARGV; exec @ARGV' 600 xcodebuild test \
 
 # Compile for a platform nothing runs on (iOS, tvOS, visionOS)
 xcodebuild build -scheme swift-coordinator-Package -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+
+# The example apps
+xcodebuild build -scheme AppKitExample -destination 'platform=macOS'
+xcodebuild build -scheme UIKitExample -destination 'generic/platform=iOS Simulator'
 ```
 
 - Run macOS both ways: code behind `#if StateRestoration` is invisible to a plain `swift build`, and the plain build must stay free of FrameworkToolbox. Building with the trait rewrites `Package.resolved`; do not commit that.
@@ -44,8 +48,10 @@ xcodebuild build -scheme swift-coordinator-Package -destination 'generic/platfor
 | `UIKitCoordinatorTests` | | Behavior that needs no window; must not create a `UIWindow`, nor touch `UIApplication.shared`, which is `nil` there |
 | `RxCoordinatorTests` | | The Rx bindings, without platform branches in the tests themselves |
 | `TestHost/` (Xcode project) | the package, by relative path | `UIKitCoordinatorHostedTests`: behavior that needs a window |
+| `Examples/` (Xcode project) | the package, by relative path | `AppKitExample` and `UIKitExample`. `Shared` holds their routes and view models, and must import neither AppKit nor UIKit |
 
 - AppKit sources are inside `#if canImport(AppKit) && !targetEnvironment(macCatalyst)`, UIKit sources inside `#if canImport(UIKit)`, so each platform module is empty on the other platform and every target builds everywhere.
+- `swift-coordinator.xcworkspace` holds the package, `Examples` and `TestHost`. `xcodebuild` uses it by itself in the root folder, and then finds only shared schemes. `swift-coordinator-Package` is therefore one, in `.swiftpm/xcode/xcshareddata`: add a new test target there too.
 - `Exports.swift` in each platform module re-exports the two shared modules with `@_exported import`.
 - Minimum systems: macOS 12, iOS 15, tvOS 15, Mac Catalyst 15, visionOS 1. Tools version 6.4. Every target uses the shared `swiftSettings`: the Swift 6 language mode with `ApproachableConcurrency`, `InternalImportsByDefault`, `MemberImportVisibility` and `ExistentialAny`.
 - `ReadmeExampleTests.swift` in both platform test targets contains the README's getting-started examples verbatim, `ReadmeAnimationHostedTests.swift` in `TestHost` its custom animation. Change them together.

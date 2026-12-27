@@ -21,6 +21,7 @@ final class LibraryCoordinator: ViewCoordinator<LibraryRoute, ViewTransition<NSS
             self.bookListViewController = bookListViewController
             return .multiple(
                 .insert(bookListViewController, kind: .sidebar, at: 0),
+                .perform { [rootViewController] in rootViewController.splitViewItems.first?.minimumThickness = 200 },
                 .insert(bookContainerViewController, at: 1),
                 .embed(NoBookViewController(), in: bookContainerViewController)
             )

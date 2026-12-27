@@ -6,7 +6,7 @@ final class FactsViewController: UIViewController {
     init(facts: [(name: String, value: String)]) {
         self.facts = facts
         super.init(nibName: nil, bundle: nil)
-        preferredContentSize = CGSize(width: 280, height: 140)
+        preferredContentSize = CGSize(width: 280, height: 160)
     }
 
     @available(*, unavailable)

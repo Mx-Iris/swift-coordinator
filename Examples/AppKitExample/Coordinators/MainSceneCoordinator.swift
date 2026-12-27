@@ -18,7 +18,6 @@ final class MainSceneCoordinator: SceneCoordinator<SceneRoute, BasicSceneTransit
             backing: .buffered,
             defer: true
         )
-        window.title = "Library"
         window.contentMinSize = NSSize(width: 560, height: 360)
         window.center()
         Self.nextWindowTopLeftPoint = window.cascadeTopLeft(from: Self.nextWindowTopLeftPoint)
@@ -29,21 +28,24 @@ final class MainSceneCoordinator: SceneCoordinator<SceneRoute, BasicSceneTransit
     override func prepareTransition(for route: SceneRoute) -> BasicSceneTransition {
         switch route {
         case .welcome:
-            return show(WelcomeViewController(viewModel: SignInViewModel(appRouter: appRouter, sceneRouter: self)))
+            let welcomeViewController = WelcomeViewController(viewModel: SignInViewModel(appRouter: appRouter, sceneRouter: self))
+            return show(welcomeViewController, title: "Library")
         case .signInForm:
             return .present(SignInViewController(viewModel: SignInViewModel(appRouter: appRouter, sceneRouter: self)), mode: .sheet)
         case .cancelSignIn:
             return .dismiss()
         case .library:
-            return show(LibraryCoordinator(session: session, appRouter: appRouter), toolbar: libraryToolbarDelegate.makeToolbar())
+            let libraryCoordinator = LibraryCoordinator(session: session, appRouter: appRouter)
+            return show(libraryCoordinator, title: "Library", toolbar: libraryToolbarDelegate.makeToolbar())
         case .book(let book):
-            return show(BookCoordinator(book: book, isInOwnWindow: true, appRouter: appRouter, sceneRouter: self))
+            let bookCoordinator = BookCoordinator(book: book, isInOwnWindow: true, appRouter: appRouter, sceneRouter: self)
+            return show(bookCoordinator, title: book.title)
         case .close:
             return .close()
         }
     }
 
-    private func show(_ presentable: any ViewPresentable, toolbar: NSToolbar? = nil) -> BasicSceneTransition {
+    private func show(_ presentable: any ViewPresentable, title: String, toolbar: NSToolbar? = nil) -> BasicSceneTransition {
         let window = rootWindowController.window
         // A window takes on the size of the content it gets. This one keeps its own.
         if let contentSize = window?.contentView?.frame.size {
@@ -51,7 +53,10 @@ final class MainSceneCoordinator: SceneCoordinator<SceneRoute, BasicSceneTransit
         }
         return .multiple(
             .show(presentable),
-            .perform { window?.toolbar = toolbar }
+            .perform {
+                window?.title = title
+                window?.toolbar = toolbar
+            }
         )
     }
 }

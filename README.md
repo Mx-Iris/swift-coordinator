@@ -32,6 +32,8 @@ Both platform modules re-export `SwiftCoordinator`, so an app needs one import. 
 
 A route is a value, usually an enum case. A coordinator turns each route into a transition. Everything else holds a router and triggers routes on it.
 
+To see it in an app, open `swift-coordinator.xcworkspace` and run `AppKitExample` or `UIKitExample`. [Examples](Examples/README.md) says what to look at.
+
 ### AppKit
 
 ```swift
