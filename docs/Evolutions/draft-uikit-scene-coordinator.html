@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - UIKit 端的 SceneCoordinator 与 AppCoordinator</title>
+<style id="proposal-page-style">
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
+   previews run sandboxed and read only the previewed file, so each page carries a copy in
+   <style id="proposal-page-style">, written by sync_proposal_styles.py (evolution skill).
+   Edit ProposalPage.css, then run the script; never edit the copy inside a page.
+   Page-specific rules go in a separate <style> block in the page, never here. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Hierarchy trees: nested ul/li drawn with connector lines; never a text tree in a pre */
+.tree { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 10px 14px; margin: 12px 0;
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { position: relative; margin: 0; padding: 3px 0; }
+.tree li li { padding-left: 24px; }
+.tree li li::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--kept); }
+.tree li li:last-child::before { bottom: auto; height: 15px; }
+.tree li li::after { content: ""; position: absolute; left: 8px; top: 15px; width: 12px; border-top: 1px solid var(--kept); }
+.tree .node { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; border: 1.2px solid var(--kept); background: var(--kept-fill); }
+.tree .node-added { border: 1.5px solid var(--added); background: var(--added-fill); }
+.tree .node-changed { border: 1.5px solid var(--changed); background: var(--changed-fill); }
+.tree .node-removed { border: 1.5px dashed var(--removed); background: var(--removed-fill); text-decoration: line-through; }
+.tree .node-moved { border: 1.5px solid var(--moved); background: var(--moved-fill); }
+.tree .type { color: var(--secondary); }
+.tree .note { margin-left: 10px; font-size: 11.5px; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> UIKit 端的 SceneCoordinator 与 AppCoordinator</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-accepted">Accepted</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-27</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-uikit-scene-coordinator.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+<h2>摘要</h2>
+<p>UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app 自己在 scene delegate 里拼。本提案补上另外两层：<code>SceneCoordinator</code> 管一个 <code>UIWindowScene</code> 和它的窗口，<code>AppCoordinator</code> 管整个 app 的多个 scene，并负责打开、激活、关闭它们。两端从此同是三层结构。已有代码照常编译，发 0.2.0。</p>
+</section>
+
+<section id="architecture">
+<h2>架构图</h2>
+<ul class="legend"><li><i class="swatch swatch-added"></i>新增</li><li><i class="swatch swatch-changed"></i>修改</li><li><i class="swatch swatch-kept"></i>不变</li></ul>
+<div class="figure">
+<svg viewBox="0 0 1000 470" role="img" aria-label="Coordinators and what their transitions are performed on">
+<rect class="box-kept" x="350" y="10" width="300" height="46" rx="6"/><text x="362" y="30">CoordinatorNode</text><text class="caption" x="362" y="48">tree, pruning, holds</text>
+<rect class="box-added" x="300" y="96" width="400" height="64" rx="6"/><text x="312" y="116">Coordinator&lt;Route, Transition&gt;</text><text class="caption" x="312" y="134">trigger, completeTransition, completedRoutes</text><text class="caption" x="312" y="151">was part of ViewCoordinator</text>
+<rect class="box-changed" x="20" y="210" width="300" height="64" rx="6"/><text x="32" y="230">ViewCoordinator</text><text class="caption" x="32" y="248">performs on its root view controller</text><text class="caption" x="32" y="265">Navigation, Split, TabBar, Page</text>
+<rect class="box-added" x="350" y="210" width="300" height="64" rx="6"/><text x="362" y="230">SceneCoordinator</text><text class="caption" x="362" y="248">performs on a UIWindowScene</text><text class="caption" x="362" y="265">owns one UIWindow</text>
+<rect class="box-added" x="680" y="210" width="300" height="64" rx="6"/><text x="692" y="230">AppCoordinator</text><text class="caption" x="692" y="248">performs on the UIApplication</text><text class="caption" x="692" y="265">parent of the scene coordinators</text>
+<rect class="group" x="10" y="318" width="980" height="142" rx="10"/><text class="group-label" x="22" y="338">Transition&lt;Target&gt;</text>
+<rect class="box-kept" x="30" y="356" width="280" height="84" rx="6"/><text x="42" y="376">Target: UIViewController</text><text class="caption" x="42" y="394">push, pop, set, embed</text><text class="caption" x="42" y="411">present, dismiss, show</text>
+<rect class="box-added" x="360" y="356" width="280" height="84" rx="6"/><text x="372" y="376">Target: UIWindowScene</text><text class="caption" x="372" y="394">show, close</text><text class="caption" x="372" y="411">present, dismiss</text>
+<rect class="box-added" x="690" y="356" width="280" height="84" rx="6"/><text x="702" y="376">Target: UIApplication</text><text class="caption" x="702" y="394">openScene</text><text class="caption" x="702" y="411">activateScene, closeScene</text>
+<path class="arrow" d="M 500 96 L 500 56"/>
+<path class="arrow" d="M 170 210 L 380 160"/>
+<path class="arrow" d="M 500 210 L 500 160"/>
+<path class="arrow" d="M 830 210 L 620 160"/>
+<path class="arrow arrow-weak" d="M 290 274 L 290 356"/>
+<path class="arrow arrow-weak" d="M 500 274 L 500 356"/>
+<path class="arrow arrow-weak" d="M 830 274 L 830 356"/>
+</svg>
+</div>
+<p class="figure-caption">实线是继承，虚线指向各自使用的转场。</p>
+<div class="figure figure-narrow">
+<svg viewBox="0 0 620 620" role="img" aria-label="A scene from connection to disconnection">
+<rect class="box-kept" x="40" y="10" width="540" height="50" rx="6"/><text x="52" y="30">UIKit connects the scene</text><text class="caption" x="52" y="48">scene(_:willConnectTo:options:) in the app&#x27;s scene delegate</text>
+<rect class="box-added" x="40" y="86" width="540" height="50" rx="6"/><text x="52" y="106">SceneCoordinator(windowScene:initialRoute:)</text><text class="caption" x="52" y="124">creates the UIWindow, runs the initial route before init returns</text>
+<path class="arrow" d="M 310 60 L 310 86"/>
+<rect class="box-added" x="40" y="162" width="540" height="50" rx="6"/><text x="52" y="182">window shows its content</text><text class="caption" x="52" y="200">the activation state is still unattached: not a reason to prune</text>
+<path class="arrow" d="M 310 136 L 310 162"/>
+<rect class="box-added" x="40" y="238" width="540" height="50" rx="6"/><text x="52" y="258">appCoordinator.addChild(_:)</text><text class="caption" x="52" y="276">optional: without a parent the scene delegate keeps the coordinator</text>
+<path class="arrow" d="M 310 212 L 310 238"/>
+<rect class="box-added" x="40" y="314" width="540" height="50" rx="6"/><text x="52" y="334">.close()</text><text class="caption" x="52" y="352">requestSceneSessionDestruction</text>
+<path class="arrow" d="M 310 288 L 310 314"/>
+<rect class="box-added" x="40" y="390" width="540" height="50" rx="6"/><text x="52" y="410">completion, exactly once</text><text class="caption" x="52" y="428">an error, or UIKit releases the error handler</text>
+<path class="arrow" d="M 310 364 L 310 390"/>
+<rect class="box-kept" x="40" y="466" width="540" height="50" rx="6"/><text x="52" y="486">UIScene.didDisconnectNotification</text><text class="caption" x="52" y="504">also when the system reclaims memory</text>
+<path class="arrow" d="M 310 440 L 310 466"/>
+<rect class="box-added" x="40" y="542" width="540" height="50" rx="6"/><text x="52" y="562">children pruned, coordinator leaves its parent</text><text class="caption" x="52" y="580">held by a running transition: after that one ends</text>
+<path class="arrow" d="M 310 516 L 310 542"/>
+</svg>
+</div>
+<p class="figure-caption">一个 scene 从连接到断开。</p>
+<p>本提案是库，不涉及界面布局，没有界面原型图。</p>
+</section>
+
+<section id="proposal">
+<h2>提议方案</h2>
+<h3>转场按作用的对象统一</h3>
+<p><code>Transition</code> 的泛型参数从「视图控制器」放宽成「转场作用的对象」，改名 <code>Target</code>：</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>协调器</th><th>作用的对象</th><th>转场</th></tr></thead>
+<tbody>
+<tr><td><code>ViewCoordinator</code> 及四种容器协调器</td><td>视图控制器</td><td><code>NavigationTransition</code> 等，不变</td></tr>
+<tr><td><code>SceneCoordinator</code></td><td><code>UIWindowScene</code></td><td><code>SceneTransition</code></td></tr>
+<tr><td><code>AppCoordinator</code></td><td><code>UIApplication</code></td><td><code>AppTransition</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><code>none</code>、<code>multiple</code>、<code>route</code>、<code>trigger</code>、<code>perform</code> 对三者都可用。旧的参数名 <code>ViewController</code> 留一个弃用别名。</p>
+<h3>SceneCoordinator</h3>
+
+<ul>
+<li>在 scene delegate 收到 scene 时建立，持有这个 scene 和它的 <code>UIWindow</code>。窗口默认由库创建；app 要用自己的窗口子类、或在显示前先配置窗口，就传进来。</li>
+<li>初始路由在 <code>init</code> 里同步执行，窗口第一次显示时已有内容。</li>
+<li><code>.show(_:)</code> 把内容设成窗口的根并让窗口可见，名字与 AppKit 端一致，规则沿用 <code>setRoot(for:)</code>：先关掉旧内容弹出的东西，再送 <code>presented(from:)</code>。</li>
+<li><code>present</code>、<code>presentOnRoot</code>、<code>dismiss</code>、<code>dismissToRoot</code> 也能直接用，作用在窗口的根控制器上；窗口还没有根时记警告并收尾。</li>
+<li><code>.close()</code> 请求系统关闭这个 scene。</li></ul>
+<h3>scene 断开</h3>
+
+<ul>
+<li>收到这个 scene 的断开通知后，协调器清掉子节点并离开父节点；正被父协调器的转场持有时，等那次转场结束再离开。</li>
+<li><strong>「是否还在」只看有没有断开过，不看激活状态</strong>，否则刚建好、还没激活的协调器会被剪掉。</li>
+<li>重连时 app 在 scene delegate 里建一个新的协调器，旧的不复用。</li></ul>
+<h3>AppCoordinator</h3>
+
+<ul>
+<li>作用在 <code>UIApplication</code> 上，由 app delegate 持有。scene delegate 建好 <code>SceneCoordinator</code> 后用 <code>addChild</code> 交给它。</li>
+<li><code>.openScene(userActivity:role:options:)</code> 请求新窗口，<code>.activateScene(_:)</code> 把已有的带到前面，<code>.closeScene(_:)</code> 关闭指定的一个。</li>
+<li>新 scene 要显示什么，经 <code>NSUserActivity</code> 传给它的 scene delegate，这是 UIKit 自己的通道，库不另造一条。</li></ul>
+<h3>请求类转场什么时候算结束</h3>
+<p>系统处理完请求就算结束：报错，或释放错误处理闭包，两者必有其一，用库里现成的 <code>FallbackCompletion</code> 承接，不设计时器。报错时记一条警告，completion 照常调用，后面的转场继续。所以在 iPhone 上触发「打开新窗口」不会让一串转场停住。</p>
+<div class="callout">
+<p class="callout-title">没问就定的假设</p>
+
+<ul>
+<li>泛型参数叫 <code>Target</code>：转场「作用在」它上面，与 <code>perform(on:)</code> 读得通。</li>
+<li>窗口在协调器上叫 <code>window</code>，scene 叫 <code>rootWindowScene</code>，与 AppKit 端的 <code>rootWindowController</code> 对应。</li>
+<li><code>SceneCoordinator</code> 保留 <code>&lt;Route, Transition&gt;</code> 两个泛型参数，与 AppKit 端同形，跨平台的路由类型可以共用一份协调器声明的写法。</li></ul>
+</div>
+<h3>非目标</h3>
+
+<ul>
+<li><strong>状态恢复</strong>：用户定这次不做，见「后续项」。</li>
+<li><strong>响应链</strong>：UIKit 的 <code>next</code> 只读，不做 AppKit 端那种插入。</li>
+<li><strong>scene 上的手势交互转场</strong>：手势仍注册在 <code>ViewCoordinator</code> 上。</li>
+<li><strong><code>UIHostingSceneDelegate</code> 桥接的 SwiftUI scene、CarPlay 等非窗口 scene</strong>：没有下游使用。</li>
+<li><strong>代替 scene delegate</strong>：系统只认 delegate，库不提供基类，免得占掉 app 自己的继承位置。</li>
+<li><strong>在本提案里改 RV</strong>：用户定先合 RV 当前的迁移，改用新类型另起一份。</li></ul>
+</section>
+
+<section id="map">
+<h2>改动地图</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+<tbody>
+<tr><td><code>Sources/UIKitCoordinator/Transitions/TransitionProtocol.swift</code></td><td><span class="tag tag-changed">改</span></td><td>关联类型 <code>ViewController</code> 改为 <code>Target: AnyObject</code>；<code>perform(on:)</code> 跟着改</td><td>容纳 scene 与 app</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Transitions/Transition.swift</code></td><td><span class="tag tag-changed">改</span></td><td><code>Transition&lt;Target&gt;</code>；<code>Context.target</code>；<code>Context.viewController</code> 移到约束扩展；弃用别名</td><td>同上，旧写法照常编译</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Transitions/Transition+Init.swift</code>、<code>Transition+Embed.swift</code></td><td><span class="tag tag-changed">改</span></td><td>视图相关的工厂约束成 <code>Target: UIViewController</code>，其余不加约束</td><td>同上</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/{Navigation,Split,Tab,Page}/*Transition*.swift</code></td><td><span class="tag tag-changed">改</span></td><td><code>where ViewController:</code> 换成 <code>where Target:</code></td><td>改名</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Coordinators/Coordinator.swift</code> · <code>Coordinator</code></td><td><span class="tag tag-added">新增</span></td><td>从 <code>ViewCoordinator</code> 抽出触发、完成通知、<code>presented(from:)</code>、<code>completedRoutes()</code></td><td>三种协调器共用，与 AppKit 端同名</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Coordinators/ViewCoordinator.swift</code></td><td><span class="tag tag-changed">改</span></td><td>继承 <code>Coordinator</code>，只留根控制器、初始化、剪枝条件</td><td>同上</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Protocols/ScenePresentable.swift</code> · <code>ScenePresentable</code></td><td><span class="tag tag-added">新增</span></td><td><code>windowScene</code>；<code>UIWindowScene</code> 与 <code>SceneCoordinator</code> 遵循</td><td><code>activateScene</code>、<code>closeScene</code> 的参数</td><td class="numeric">2</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Coordinators/SceneCoordinator.swift</code></td><td><span class="tag tag-added">新增</span></td><td>见详细设计</td><td>管一个 scene</td><td class="numeric">2</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Scene/SceneTransition.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>show</code>、<code>present</code> 一族、<code>close</code></td><td>同上</td><td class="numeric">2</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Scene/UIWindowScene+CoordinatorWindow.swift</code></td><td><span class="tag tag-added">新增</span></td><td>从 scene 找到协调器的窗口</td><td>转场只拿得到 scene</td><td class="numeric">2</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/Coordinators/AppCoordinator.swift</code></td><td><span class="tag tag-added">新增</span></td><td>见详细设计</td><td>管多个 scene</td><td class="numeric">3</td></tr>
+<tr><td><code>Sources/UIKitCoordinator/App/AppTransition.swift</code></td><td><span class="tag tag-added">新增</span></td><td><code>openScene</code>、<code>activateScene</code>、<code>closeScene</code> 与请求的收尾</td><td>同上</td><td class="numeric">3</td></tr>
+<tr><td><code>Sources/RxCoordinator/Router+Rx.swift</code></td><td><span class="tag tag-changed">改</span></td><td>UIKit 的 <code>rx</code> 入口从 <code>ViewCoordinator</code> 移到 <code>Coordinator</code></td><td>三种协调器都有 <code>rx</code>，两端写法合一</td><td class="numeric">4</td></tr>
+<tr><td><code>TestHost/TestHost/SceneDelegate.swift</code>、<code>TestHost.xcodeproj</code></td><td><span class="tag tag-changed">改</span></td><td>打开多窗口；测试可以接管新连接的 scene</td><td>测开、关、断开</td><td class="numeric">2、3</td></tr>
+<tr><td><code>TestHost/UIKitCoordinatorHostedTests/{Scene,App}CoordinatorHostedTests.swift</code></td><td><span class="tag tag-added">新增</span></td><td>需要真 scene 的行为</td><td>没有 scene 造不出 <code>SceneCoordinator</code></td><td class="numeric">2、3</td></tr>
+<tr><td><code>Tests/UIKitCoordinatorTests/TransitionTests.swift</code></td><td><span class="tag tag-changed">改</span></td><td>旧参数名仍能编译；<code>multiple</code>、<code>perform</code> 对任意对象可用</td><td>守住兼容</td><td class="numeric">1</td></tr>
+<tr><td><code>README.md</code>、<code>docs/MigratingToSwiftCoordinator.md</code>、<code>CLAUDE.md</code></td><td><span class="tag tag-changed">改</span></td><td>UIKit 起步示例改用 <code>SceneCoordinator</code>；从 XCoordinator 迁来的窗口写法；新约束</td><td>文档</td><td class="numeric">4</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="impact">
+<h2>影响</h2>
+<h3>源码兼容性（source compatibility）</h3>
+
+<ul>
+<li>已有的协调器、转场、路由不用改。</li>
+<li><code>extension Transition where ViewController …</code> 照常编译，多一条弃用警告，可以自动修正为 <code>Target</code>。</li>
+<li>自己实现 <code>TransitionProtocol</code> 的类型要把 <code>ViewController</code> 改成 <code>Target</code>，不改编不过。已知没有这样的下游。</li>
+<li><code>ViewCoordinator</code> 多了一层父类，子类的 <code>override</code> 不受影响。</li></ul>
+<h3>下游影响</h3>
+
+<ul>
+<li>RV 按 <code>from: "0.1.0"</code> 依赖，更新后会自动用上 0.2.0：有一处弃用警告，行为不变。改用 <code>SceneCoordinator</code> 另起提案。</li></ul>
+<h3>废弃</h3>
+<p><code>Transition.ViewController</code> 别名在 0.2.0 标弃用，1.0 之前删除。</p>
+</section>
+
+<section id="steps">
+<h2>落地步骤</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>步骤</th><th>做什么</th><th>依赖</th><th>行为</th><th>验收</th></tr></thead>
+<tbody>
+<tr><td class="numeric">1</td><td>转场的参数改成 <code>Target</code>，抽出 <code>Coordinator</code> 基类</td><td>无</td><td>原有测试不改就全部通过；用旧参数名写的转场扩展照常编译；<code>multiple</code>、<code>perform</code>、<code>none</code> 可以用在任意对象的转场上；四种容器协调器的 <code>completedRoutes()</code> 与完成通知不变</td><td>Catalyst 包测试与 <code>TestHost</code> → 退出码 0，条数不少于 0.1.0 的 181 与 97；iOS、tvOS、visionOS 各编译一次 → 退出码 0</td></tr>
+<tr><td class="numeric">2</td><td><code>SceneCoordinator</code> 与 scene 转场</td><td>步骤 1</td><td>初始路由在 <code>init</code> 返回前执行，窗口已有根控制器并且可见；scene 还没激活时，协调器不会被父协调器剪掉；scene 断开后，协调器离开父节点，它和窗口、子协调器都被释放；断开时正被父协调器的转场持有，等那次转场结束再离开；<code>.show(_:)</code> 换内容前先关掉旧内容弹出的东西，新内容收到 <code>presented(from:)</code>；窗口没有根时 <code>present</code> 记警告，completion 照常到来；传入自己的窗口时用它，不另建；<code>.close()</code> 的 completion 恰好一次，随后协调器离开父节点；同一个 scene 里另有浮层窗口是 key 时，<code>.show(_:)</code> 仍改协调器自己的窗口</td><td>先写「没激活时不被剪掉」的测试，用激活状态判断的写法跑出失败，再换成断开标记；<code>TestHost</code> → 退出码 0</td></tr>
+<tr><td class="numeric">3</td><td><code>AppCoordinator</code> 与打开、激活、关闭</td><td>步骤 2</td><td><code>openScene</code> 之后新 scene 连接，它的 delegate 拿到传入的 <code>NSUserActivity</code>；<code>activateScene</code>、<code>closeScene</code> 作用在指定的 scene 上，别的不受影响；不支持多窗口的设备上，三者都记警告，<code>.multiple</code> 的下一步照常执行；关闭一个已经断开的 scene 照常收尾</td><td><code>TestHost</code>（Catalyst，多窗口）→ 退出码 0；最小 app 在 iPhone 模拟器（26.5、27.2）上触发三条路由 → 每条的 completion 都到、app 没退出；在 iPad 模拟器上开、关各一次 → 新窗口出现，关闭后 <code>AppCoordinator</code> 的子节点减一</td></tr>
+<tr><td class="numeric">4</td><td>Rx 入口与文档</td><td>步骤 3</td><td>三种 UIKit 协调器都有同一个 <code>rx</code>；README 的 UIKit 示例从 scene delegate 写起，能编译；迁移文档写明 XCoordinator 的 <code>setRoot(for:)</code> 对应什么</td><td>README 示例放进测试 target 编译通过；<code>RxCoordinatorTests</code> 在 macOS 与 Catalyst 上 → 退出码 0</td></tr>
+<tr><td class="numeric">C1</td><td>全平台</td><td>步骤 4</td><td>—</td><td>与 0.1.0 相同的七项：macOS 两种 trait 配置、Catalyst 包测试、<code>TestHost</code>、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告；RV 的 iOS scheme 指向本分支编译 → 退出码 0</td></tr>
+<tr><td class="numeric">5</td><td>发布 0.2.0</td><td>C1，用户确认发布说明</td><td>RV 能按版本拉取</td><td>空目录新建一个依赖 <code>from: "0.2.0"</code> 的包，声明一个 <code>SceneCoordinator</code> 子类并编译 → 退出码 0</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="motivation">
+<h2>动机</h2>
+
+<ul>
+<li><strong>两端不对称。</strong> AppKit 端有 <code>ViewCoordinator</code>、<code>SceneCoordinator</code>、<code>AppCoordinator</code> 三层，UIKit 端只有第一层。0.1.0 的目标是两端同一套写法，窗口这一层却没有对应物。</li>
+<li><strong>每个 app 都在重写同一段代码。</strong> RV 的 <code>SceneDelegate</code> 手写了：建 <code>UIWindow</code>、设根控制器、<code>makeKeyAndVisible</code>、持有协调器、关闭时销毁 scene。scene 断开后协调器什么时候释放，全靠 delegate 自己被释放。</li>
+<li><strong>开新窗口不走路由。</strong> RV 在 iPad 上为文件开新窗口时，<code>FileController</code> 直接调 <code>UIApplication</code>，视图模型没法用一条路由表达「在新窗口打开」。</li>
+<li><strong>scene 生命周期已是必选项。</strong> 用 iOS 27 SDK 编译、又没有采用 scene 生命周期的 app 启动即崩（TN3187），所以每个使用本库的 UIKit app 都有 scene delegate，都会碰到上面的问题。</li></ul>
+</section>
+
+<section id="research">
+<h2>调研</h2>
+<details>
+<summary>两端的根本差别</summary>
+<div class="details-body">
+
+<ul>
+<li>AppKit 的窗口控制器由协调器自己创建，再用转场显示出来。<code>UIWindowScene</code> 不能自己创建，只能由系统创建后交给 scene delegate 的 <code>scene(_:willConnectTo:options:)</code>。所以 UIKit 的 <code>SceneCoordinator</code> 只能在那里建立，不能由父协调器预先造好再 <code>show</code>。</li>
+<li>断开不等于关闭。系统为回收内存也会断开 scene，之后用同一个 <code>UISceneSession</code> 重新连接，给的是新的 <code>UIWindowScene</code>。</li>
+<li>UIKit 的响应链是 <code>UIWindow</code> → <code>UIWindowScene</code> → <code>UIApplication</code> → app delegate，<code>next</code> 只读，协调器插不进去。</li></ul>
+</div>
+</details>
+<details>
+<summary>现有类型装不装得下</summary>
+<div class="details-body">
+
+<ul>
+<li><code>Transition&lt;ViewController: UIViewController&gt;</code> 与 <code>TransitionProtocol.ViewController</code> 只接受视图控制器。</li>
+<li>UIKit 端没有不带视图控制器的 <code>Coordinator</code> 基类，触发、完成通知、<code>completedRoutes()</code> 都写在 <code>ViewCoordinator</code> 里。</li>
+<li>下游里直接写泛型参数名的只有两处：RV 的 <code>SidebarNavigatorViewController.swift</code>（<code>extension Transition where ViewController == …</code>）和本库 README 的示例。没有人自己实现 <code>TransitionProtocol</code>。</li></ul>
+</div>
+</details>
+<details open>
+<summary>验证过什么</summary>
+<div class="details-body">
+
+<ul>
+<li><strong>小实验：转场按「作用的对象」统一，类型上成不成立</strong> —— 做法：把 <code>Transition</code> 的参数放宽成任意对象，三种协调器各约束成 <code>UIViewController</code>、<code>UIWindowScene</code>，或直接用 <code>UIApplication</code>；结论：成立，iOS 15、tvOS 15、visionOS 1 都编得过，<code>context.viewController</code> 可以原样保留；证据：<code>swiftc -typecheck -swift-version 6</code> 三个平台都没有报错。</li>
+<li><strong>小实验：旧的泛型参数名还能不能用</strong> —— 做法：给 <code>Transition</code> 加一个弃用的 <code>typealias ViewController = Target</code>；结论：能，<code>extension Transition where ViewController == X</code> 照常编译，只多一条带自动修正的警告；证据：同上，退出码 0。</li>
+<li><strong>小实验：系统怎样回应打开、激活、关闭 scene 的请求</strong> —— 做法：一个最小 app，在 Mac Catalyst 27.2 与 iPhone 模拟器 26.5、27.2 上依次请求并记时间；结论如下，两个系统版本、清单里开不开多窗口，结果都一致：<div class="table-wrap">
+<table>
+<thead><tr><th>情形</th><th>系统的回应</th></tr></thead>
+<tbody>
+<tr><td>iPhone（不支持多窗口）打开、激活、关闭</td><td>请求返回之前就在主线程回报 <code>UISceneErrorDomain</code> 0，app 照常运行</td></tr>
+<tr><td>Catalyst 打开</td><td>成功没有回调；约 10 毫秒后新 scene 连接</td></tr>
+<tr><td>Catalyst 关闭</td><td>成功没有回调；约 10 毫秒后先 <code>didDiscardSceneSessions</code>，再断开</td></tr>
+<tr><td>Catalyst 关闭一个已经关掉的</td><td>没有错误，也没有任何通知</td></tr>
+<tr><td>以上全部</td><td><strong>请求处理完，UIKit 就释放错误处理闭包</strong>：打开是在新 scene 连接之后，关闭是在断开之前约 10 毫秒</td></tr>
+</tbody>
+</table>
+</div>
+<p>同时看到：<code>willConnect</code> 时 scene 的激活状态是 <code>unattached</code>，和断开后一样，所以不能用它判断 scene 是否还在；断开后只要没有别的强引用，scene delegate 与窗口随即释放。</p></li>
+<li><strong>推测，未验证</strong>：iPad 上的回应与 Catalyst 相同。步骤 3 在 iPad 模拟器上核对。</li></ul>
+</div>
+</details>
+</section>
+
+<section id="design">
+<h2>详细设计</h2>
+<details>
+<summary>转场</summary>
+<div class="details-body">
+<pre><code>@MainActor
+public protocol TransitionProtocol&lt;Target&gt; {
+    /// The type of the object the transition is performed on: a view controller, a window scene, or the application.
+    associatedtype Target: AnyObject
+
+    var presentables: [any Presentable] { get }
+    var animation: (any TransitionAnimation)? { get }
+
+    func perform(on target: Target, with options: TransitionOptions, completion: PresentationHandler?)
+    static func multiple(_ transitions: [Self]) -&gt; Self
+}
+
+@MainActor
+public struct Transition&lt;Target: AnyObject&gt;: TransitionProtocol {
+    @available(*, deprecated, renamed: "Target")
+    public typealias ViewController = Target
+
+    public struct Context {
+        public let target: Target
+        public let options: TransitionOptions
+    }
+}
+
+extension Transition.Context where Target: UIViewController {
+    public var viewController: Target { get }
+}
+
+extension Transition.Context where Target: UIWindowScene {
+    public var windowScene: Target { get }
+
+    /// The window the scene's coordinator shows its content in; without a coordinator, the scene's key window.
+    public var window: UIWindow? { get }
+}
+
+public typealias SceneTransition = Transition&lt;UIWindowScene&gt;
+public typealias AppTransition = Transition&lt;UIApplication&gt;
+
+extension Transition where Target: UIWindowScene {
+    public static func show(_ presentable: any ViewPresentable) -&gt; Self
+    public static func present(_ presentable: any ViewPresentable, animation: ViewControllerAnimation? = nil) -&gt; Self
+    public static func presentOnRoot(_ presentable: any ViewPresentable, animation: ViewControllerAnimation? = nil) -&gt; Self
+    public static func dismiss(animation: ViewControllerAnimation? = nil) -&gt; Self
+    public static func dismissToRoot(animation: ViewControllerAnimation? = nil) -&gt; Self
+    public static func close() -&gt; Self
+}
+
+extension Transition where Target: UIApplication {
+    public static func openScene(
+        userActivity: NSUserActivity? = nil,
+        role: UISceneSession.Role = .windowApplication,
+        options: UIScene.ActivationRequestOptions? = nil
+    ) -&gt; Self
+    public static func activateScene(_ presentable: any ScenePresentable) -&gt; Self
+    public static func closeScene(_ presentable: any ScenePresentable) -&gt; Self
+}</code></pre>
+
+<ul>
+<li><code>context.window</code> 靠 <code>SceneCoordinator</code> 建立时在 scene 上留的弱引用查到。转场只拿得到作用的对象，而一个 scene 可以有多个窗口，<code>keyWindow</code> 可能是键盘或 app 自己的浮层窗口。</li>
+<li><code>openScene</code> 与 <code>activateScene</code> 在 iOS 17 起用 <code>activateSceneSession(for:errorHandler:)</code>，更早的系统用 <code>requestSceneSessionActivation(_:userActivity:options:errorHandler:)</code>。</li>
+<li><code>closeScene</code> 的参数是正在执行转场的协调器自己的子节点时，completion 之后它才离开父节点，顺序由断开通知决定；两者都不依赖对方。</li></ul>
+</div>
+</details>
+<details>
+<summary>协调器</summary>
+<div class="details-body">
+<pre><code>@MainActor
+open class Coordinator&lt;Route: Routable, Transition: TransitionProtocol&gt;: CoordinatorNode, Coordinating, PresentationObserving {
+    open func trigger(_ route: Route, with options: TransitionOptions, completion: PresentationHandler?)
+    open func prepareTransition(for route: Route) -&gt; Transition
+    open func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil)
+    open func completeTransition(for route: Route)
+    open func presented(from presentable: (any Presentable)?)
+}
+
+@MainActor
+public protocol ScenePresentable: Presentable {
+    var windowScene: UIWindowScene { get }
+}
+
+open class SceneCoordinator&lt;Route: Routable, Transition: TransitionProtocol&gt;: Coordinator&lt;Route, Transition&gt;, ScenePresentable
+where Transition.Target: UIWindowScene {
+    public let rootWindowScene: Transition.Target
+    public let window: UIWindow
+
+    /// Pass `window` to use a window subclass, or one that has been configured; it must belong to `windowScene`.
+    public init(windowScene: Transition.Target, window: UIWindow? = nil, initialRoute: Route?)
+    public init(windowScene: Transition.Target, window: UIWindow? = nil, initialTransition: Transition?)
+
+    /// `true` once UIKit has disconnected the scene.
+    open override var isRemovableFromParent: Bool { get }
+
+    /// Called when UIKit has disconnected the scene. Prunes the children and leaves the parent.
+    open func rootSceneDidDisconnect()
+}
+
+open class AppCoordinator&lt;Route: Routable&gt;: Coordinator&lt;Route, AppTransition&gt; {
+    public init(initialRoute: Route? = nil)
+}</code></pre>
+
+<ul>
+<li><code>Coordinator</code> 的构造器不公开：作用的对象由子类决定，直接继承它没有意义。</li>
+<li>传入的 <code>window</code> 不属于这个 scene 时触发 <code>precondition</code>，这是写错代码。</li>
+<li><code>UIWindowSceneDelegate.window</code> 仍由 app 决定设不设；README 的示例会设，因为部分第三方 SDK 从那里找窗口。</li></ul>
+</div>
+</details>
+<details open>
+<summary>调用点</summary>
+<div class="details-body">
+<pre><code>final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let sceneCoordinator = LibrarySceneCoordinator(windowScene: windowScene, initialRoute: .library)
+        appCoordinator.addChild(sceneCoordinator)
+        window = sceneCoordinator.window
+    }
+}
+
+final class LibrarySceneCoordinator: SceneCoordinator&lt;SceneRoute, SceneTransition&gt; {
+    override func prepareTransition(for route: SceneRoute) -&gt; SceneTransition {
+        switch route {
+        case .library: .show(LibraryCoordinator())
+        case .settings: .present(SettingsCoordinator())
+        case .close: .close()
+        }
+    }
+}</code></pre>
+</div>
+</details>
+</section>
+
+<section id="results">
+<h2>实测结果</h2>
+<p>实现后填写。</p>
+</section>
+
+<section id="follow-ups">
+<h2>后续项</h2>
+
+<ul>
+<li><strong>RV 改用新类型</strong>：<code>SceneDelegate</code> 建窗口、持有协调器、销毁 scene 的代码换成 <code>SceneCoordinator</code>；<code>FileController</code> 为文件开新窗口改走 <code>AppCoordinator</code> 的路由。</li>
+<li><strong>状态恢复</strong>：把 Codable 路由存进 scene 的 <code>stateRestorationActivity</code>，重连时还原，对应 AppKit 端的 <code>StateRestoration</code> trait。RV 目前用不上。</li>
+<li><strong>按路由开新窗口</strong>：让 <code>openScene</code> 直接接收新 scene 的初始路由，由库编码进 <code>NSUserActivity</code>。与状态恢复共用一套编码，一起做更合适。</li></ul>
+</section>
+
+<section id="log">
+<h2>决策日志</h2>
+<details>
+<summary>9 条</summary>
+<div class="details-body">
+<div class="table-wrap">
+<table>
+<thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td class="numeric">2026-12-27</td><td>Created as Draft</td><td>UIKit 端补上与 AppKit 端对应的 scene 与 app 两层，<code>SceneCoordinator</code> 对应 <code>UIWindowScene</code></td></tr>
+<tr><td class="numeric">2026-12-27</td><td>可选工序</td><td>用了做小实验、带验收；没做独立方案对比</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>范围</td><td>用户选 scene 加 app 两层；否了只做 <code>SceneCoordinator</code>，也否了这次带上状态恢复</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>先后</td><td>用户选先合 RV 当前的迁移，RV 改用新类型另行安排</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>转场按作用的对象统一</td><td>否了给 scene 另写一个转场结构体（<code>none</code>、<code>multiple</code>、<code>route</code> 等要重写一遍），也否了照 AppKit 端加第二个泛型参数（现有的 <code>Transition&lt;X&gt;</code> 全部要改）</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>保留旧参数名作弃用别名</td><td>RV 与 README 各有一处直接写了参数名，别名让它们照常编译</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>用断开通知判断 scene 是否还在</td><td>小实验查明刚连接时激活状态也是 <code>unattached</code></td></tr>
+<tr><td class="numeric">2026-12-27</td><td>请求以闭包释放为结束信号</td><td>小实验查明成功时没有回调，但错误处理闭包总会被释放；否了计时器</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>Accepted</td><td>用户批准；每步交给 subagent，四步依次做；同意用 iPad 模拟器验收开、关窗口</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</details>
+</section>
+
+</main>
+</div>
+</body>
+</html>
