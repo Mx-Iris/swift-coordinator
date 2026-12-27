@@ -326,7 +326,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
 
 ## 落地步骤
 
-1. **转场的参数改成 `Target`，抽出 `Coordinator` 基类（待验证）** —— 改动地图标步骤 1 的各行
+1. **转场的参数改成 `Target`，抽出 `Coordinator` 基类（完成）** —— 改动地图标步骤 1 的各行
    - 依赖：无
    - 行为：
      - 原有测试不改就全部通过
@@ -334,7 +334,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - `multiple`、`perform`、`none` 可以用在任意对象的转场上
      - 四种容器协调器的 `completedRoutes()` 与完成通知不变
    - 验收：Catalyst 包测试与 `TestHost` → 退出码 0，条数不少于 0.1.0 的 181 与 97；iOS、tvOS、visionOS 各编译一次 → 退出码 0
-   - 证据：
+   - 证据：提交 `1fe7cb7`：Catalyst 包测试 → 退出码 0，190 条（原有 181 条加新增 9 条）；`TestHost` → 退出码 0，97 条；iOS、tvOS、visionOS 编译 → 退出码 0，自有代码 0 警告
 2. **`SceneCoordinator` 与 scene 转场（待验证）** —— 改动地图标步骤 2 的各行
    - 依赖：步骤 1
    - 行为：
