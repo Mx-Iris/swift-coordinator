@@ -451,7 +451,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
       <tr><td class="numeric">10</td><td>切到 Swift 6 模式（完成）</td><td>9</td><td>没有并发警告，行为不变</td><td>C1 的五个目标重编，日志没有 <code>warning:</code>；全部测试退出码 0<br><strong>证据</strong>：七项验证的日志里自有代码 0 警告；全部测试通过</td></tr>
       <tr><td class="numeric">11</td><td>文档（完成）</td><td>10</td><td>README 覆盖两个平台；对照表完整；两份版权声明</td><td>README 的两个示例放进测试 target 编译通过<br><strong>证据</strong>：两个示例随 macOS 与 Catalyst 的测试编译并通过；<code>LICENSE</code> 有两行版权声明</td></tr>
       <tr><td class="numeric">C2</td><td>检查点：RV 试迁通过（完成）</td><td>11、RV 试迁</td><td>试迁中发现的接口问题已改回本库</td><td>C1 的验收重跑通过<br><strong>证据</strong>：RV 的试迁步骤通过；侧滑返回失效等问题已改回本库，C1 的七项重跑退出码全为 0</td></tr>
-      <tr><td class="numeric">12</td><td>发布 0.1.0</td><td>C2</td><td>有 tag 与 release note，RV 能按版本拉取</td><td>空目录新建依赖 <code>from: "0.1.0"</code> 的包，<code>swift build</code> 退出码 0</td></tr>
+      <tr><td class="numeric">12</td><td>发布 0.1.0（完成）</td><td>C2</td><td>有 tag 与 release note，RV 能按版本拉取</td><td>空目录新建依赖 <code>from: "0.1.0"</code> 的包，<code>swift build</code> 退出码 0<br><strong>证据</strong>：新包用到三个产品，<code>swift run</code> 退出码 0，解析到 0.1.0，路由的 completion 被调用</td></tr>
       <tr><td class="numeric">13</td><td>归档两个旧仓库</td><td>RV 整体验收</td><td>README 指向新库并处于归档状态；不迁移的下游照常拉取</td><td><code>gh repo view --json isArchived</code> 两个都是 <code>true</code>；StarLight 重新解析依赖退出码 0</td></tr>
     </tbody>
   </table>
