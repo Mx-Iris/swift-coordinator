@@ -3,21 +3,18 @@
 public import AppKit
 import OSLog
 
-extension Transition where ViewController: NSTabViewController {
+extension Transition where Target: NSTabViewController {
     /// Selects the tab view item at `tabIndex`.
     public static func selectItem(at tabIndex: Int) -> Self {
         Self(presentables: []) { context, completion in
-            context.viewController?.selectedTabViewItemIndex = tabIndex
+            context.viewController.selectedTabViewItemIndex = tabIndex
             completion()
         }
     }
 
     public static func set(_ presentables: [any ViewPresentable]) -> Self {
         Self(presentables: presentables) { context, completion in
-            guard let tabViewController = context.viewController else {
-                completion()
-                return
-            }
+            let tabViewController = context.viewController
             tabViewController.tabViewItems.forEach { tabViewController.removeTabViewItem($0) }
             presentables.forEach { tabViewController.addTabViewItem(NSTabViewItem(viewController: $0.viewController)) }
             presentables.forEach { $0.notifyPresented(from: tabViewController) }
@@ -27,10 +24,7 @@ extension Transition where ViewController: NSTabViewController {
 
     public static func add(_ presentable: any ViewPresentable, label: String? = nil) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let tabViewController = context.viewController else {
-                completion()
-                return
-            }
+            let tabViewController = context.viewController
             tabViewController.addTabViewItem(makeTabViewItem(for: presentable, label: label))
             presentable.notifyPresented(from: tabViewController)
             completion()
@@ -39,8 +33,8 @@ extension Transition where ViewController: NSTabViewController {
 
     public static func insert(_ presentable: any ViewPresentable, at tabIndex: Int, label: String? = nil) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let tabViewController = context.viewController,
-                  (0 ... tabViewController.tabViewItems.count).contains(tabIndex)
+            let tabViewController = context.viewController
+            guard (0 ... tabViewController.tabViewItems.count).contains(tabIndex)
             else {
                 logger.warning("insert transition performed without a valid tab view item index \(tabIndex).")
                 completion()
@@ -55,8 +49,8 @@ extension Transition where ViewController: NSTabViewController {
     /// Removes the tab view item at `tabIndex`; does nothing if there is none.
     public static func removeItem(at tabIndex: Int) -> Self {
         Self(presentables: []) { context, completion in
-            guard let tabViewController = context.viewController,
-                  tabViewController.tabViewItems.indices.contains(tabIndex)
+            let tabViewController = context.viewController
+            guard tabViewController.tabViewItems.indices.contains(tabIndex)
             else {
                 logger.warning("remove transition performed without a valid tab view item at index \(tabIndex).")
                 completion()
@@ -69,8 +63,8 @@ extension Transition where ViewController: NSTabViewController {
 
     public static func remove(_ presentable: any ViewPresentable) -> Self {
         Self(presentables: []) { context, completion in
-            guard let tabViewController = context.viewController,
-                  let tabViewItem = tabViewController.tabViewItems.first(where: { $0.viewController === presentable.viewController })
+            let tabViewController = context.viewController
+            guard let tabViewItem = tabViewController.tabViewItems.first(where: { $0.viewController === presentable.viewController })
             else {
                 completion()
                 return

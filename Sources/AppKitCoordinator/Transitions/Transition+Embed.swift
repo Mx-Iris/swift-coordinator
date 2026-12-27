@@ -1,9 +1,8 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
 public import AppKit
-import OSLog
 
-extension Transition where ViewController: NSViewController {
+extension Transition where Target: NSViewController {
     ///
     /// Embeds a presentable's view controller into a view.
     ///
@@ -117,11 +116,7 @@ extension Transition where ViewController: NSViewController {
         replacing: Bool
     ) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let containerViewController = containerViewControllerProvider() ?? context.viewController else {
-                logger.warning("embed transition performed without a view controller context.")
-                completion()
-                return
-            }
+            let containerViewController = containerViewControllerProvider() ?? context.viewController
             let containerView = containerViewProvider()
             if replacing {
                 for childViewController in containerViewController.children where childViewController.viewIfLoaded?.superview === containerView {
@@ -153,11 +148,7 @@ extension Transition where ViewController: NSViewController {
         options viewTransitionOptions: NSViewController.TransitionOptions
     ) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let containerViewController = containerViewControllerProvider() ?? context.viewController else {
-                logger.warning("transition(to:in:) performed without a view controller context.")
-                completion()
-                return
-            }
+            let containerViewController = containerViewControllerProvider() ?? context.viewController
             let containerView = containerViewProvider()
             let incomingViewController = presentable.viewController
             guard let outgoingViewController = containerViewController.children.first(where: { $0.viewIfLoaded?.superview === containerView }),

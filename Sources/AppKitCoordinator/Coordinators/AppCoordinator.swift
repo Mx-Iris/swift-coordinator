@@ -22,14 +22,25 @@ import AppKit
 /// completes, and pruned automatically once their windows leave the screen.
 ///
 open class AppCoordinator<Route: Routable>: Coordinator<Route, AppTransition> {
+    override var transitionTarget: NSApplication {
+        NSApplication.shared
+    }
+
+    /// Creates a coordinator and triggers `initialRoute`, if there is one, before the initializer
+    /// returns.
+    public override init(initialRoute: Route? = nil) {
+        super.init(initialRoute: initialRoute)
+    }
+
+    /// Creates a coordinator and performs `initialTransition`, if there is one, before the
+    /// initializer returns.
+    public override init(initialTransition: AppTransition?) {
+        super.init(initialTransition: initialTransition)
+    }
+
     open override func performTransition(_ transition: AppTransition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        let childHold = holdChildren(of: transition.presentables)
-        transition.perform(on: nil, in: nil, with: options) { [weak self] in
-            childHold.end()
-            self?.removeChildrenIfNeeded()
-            completion?()
-        }
+        super.performTransition(transition, with: options, completion: completion)
     }
 
     ///

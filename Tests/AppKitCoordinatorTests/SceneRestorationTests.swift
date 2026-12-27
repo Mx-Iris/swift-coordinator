@@ -42,7 +42,7 @@ final class RecordingRestorationWindowController: NSWindowController {
 }
 
 @MainActor
-final class RestorableTestSceneCoordinator: SceneCoordinator<RestorableTestRoute, BasicSceneTransition> {
+final class RestorableTestSceneCoordinator: SceneCoordinator<RestorableTestRoute, SceneTransition> {
     var routeToRestore: RestorableTestRoute?
 
     let recordingWindowController: RecordingRestorationWindowController
@@ -52,7 +52,7 @@ final class RestorableTestSceneCoordinator: SceneCoordinator<RestorableTestRoute
         super.init(windowController: windowController, initialRoute: initialRoute)
     }
 
-    override func prepareTransition(for route: RestorableTestRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: RestorableTestRoute) -> SceneTransition {
         .none()
     }
 

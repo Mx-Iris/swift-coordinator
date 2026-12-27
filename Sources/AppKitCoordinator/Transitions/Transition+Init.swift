@@ -1,16 +1,11 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
 public import AppKit
-import OSLog
 
-extension Transition where ViewController: NSViewController {
+extension Transition where Target: NSViewController {
     public static func presentOnRoot(_ presentable: any ViewPresentable, mode: ViewPresentationMode) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let presentingViewController = context.viewController else {
-                logger.warning("presentOnRoot transition performed without a view controller context.")
-                completion()
-                return
-            }
+            let presentingViewController = context.viewController
             presentingViewController.presentForTransition(presentable.viewController, mode: mode, onRoot: true) {
                 presentable.notifyPresented(from: presentingViewController)
                 completion()
@@ -20,11 +15,7 @@ extension Transition where ViewController: NSViewController {
 
     public static func present(_ presentable: any ViewPresentable, mode: ViewPresentationMode) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let presentingViewController = context.viewController else {
-                logger.warning("present transition performed without a view controller context.")
-                completion()
-                return
-            }
+            let presentingViewController = context.viewController
             presentingViewController.presentForTransition(presentable.viewController, mode: mode, onRoot: false) {
                 presentable.notifyPresented(from: presentingViewController)
                 completion()
@@ -34,21 +25,13 @@ extension Transition where ViewController: NSViewController {
 
     public static func dismissToRoot() -> Self {
         Self(presentables: []) { context, completion in
-            guard let dismissingViewController = context.viewController else {
-                completion()
-                return
-            }
-            dismissingViewController.dismissForTransition(toRoot: true, completion: completion)
+            context.viewController.dismissForTransition(toRoot: true, completion: completion)
         }
     }
 
     public static func dismiss() -> Self {
         Self(presentables: []) { context, completion in
-            guard let dismissingViewController = context.viewController else {
-                completion()
-                return
-            }
-            dismissingViewController.dismissForTransition(toRoot: false, completion: completion)
+            context.viewController.dismissForTransition(toRoot: false, completion: completion)
         }
     }
 }
@@ -56,7 +39,7 @@ extension Transition where ViewController: NSViewController {
 extension Transition {
     ///
     /// Shows the window of a WindowPresentable. Unconstrained on purpose so that
-    /// `AppTransition` (`Transition<Void, Void>`) can show SceneCoordinators.
+    /// `AppTransition` can show SceneCoordinators.
     ///
     public static func show(_ presentable: any WindowPresentable) -> Self {
         Self(presentables: [presentable]) { _, completion in
@@ -81,8 +64,6 @@ extension Transition {
                 completion()
                 return
             }
-            // Each step gets the context unresolved, so it resolves the view controller
-            // when it runs and sees what earlier steps installed.
             firstTransition.perform(in: context) {
                 let remainingTransitions = Array(transitions.dropFirst())
                 Transition
@@ -136,8 +117,8 @@ extension Transition {
     }
 
     ///
-    /// Performs `transition` on the given controllers instead of on those of the coordinator.
-    /// The two transitions can be of different types.
+    /// Performs `transition` on `target` instead of on what the coordinator performs its
+    /// transitions on. The two can be of different types.
     ///
     /// To show content in the window of another scene, hand a route over to that scene's
     /// coordinator instead, with `route(_:on:)` or `trigger(_:on:)`. It then takes the content's
@@ -145,14 +126,13 @@ extension Transition {
     ///
     public static func perform<TransitionType: TransitionProtocol>(
         _ transition: TransitionType,
-        on windowController: TransitionType.WindowController,
-        in viewController: TransitionType.ViewController
-    ) -> Transition {
-        Transition(
+        on target: TransitionType.Target
+    ) -> Self {
+        Self(
             presentables: transition.presentables,
-            windowContents: WindowContent.contents(of: transition).map { $0.shown(on: windowController as AnyObject) }
+            windowContents: WindowContent.contents(of: transition).map { $0.shown(on: target) }
         ) { context, completion in
-            transition.perform(on: windowController, in: viewController, with: context.options, completion: completion)
+            transition.perform(on: target, with: context.options, completion: completion)
         }
     }
 }

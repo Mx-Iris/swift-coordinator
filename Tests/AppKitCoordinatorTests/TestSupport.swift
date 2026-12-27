@@ -63,9 +63,7 @@ final class TestViewCoordinator: ViewCoordinator<TestRoute, BasicViewTransition>
 final class ManualTransitionDriver {
     private(set) var pendingCompletion: PresentationHandler?
 
-    func makeTransition<WindowController, ViewController>(
-        presenting presentables: [any Presentable] = []
-    ) -> Transition<WindowController, ViewController> {
+    func makeTransition<Target>(presenting presentables: [any Presentable] = []) -> Transition<Target> {
         Transition(presentables: presentables) { _, completion in
             self.pendingCompletion = completion
         }
@@ -86,7 +84,7 @@ final class TestPresentationAnimator: NSObject, NSViewControllerPresentationAnim
 }
 
 @MainActor
-final class TestSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransition> {
+final class TestSceneCoordinator: SceneCoordinator<TestRoute, SceneTransition> {
     init() {
         let window = NSWindow(contentViewController: TestViewController())
         window.isReleasedWhenClosed = false
@@ -99,7 +97,7 @@ final class TestSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransiti
         super.init(windowController: windowController, initialRoute: nil)
     }
 
-    override func prepareTransition(for route: TestRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: TestRoute) -> SceneTransition {
         .none()
     }
 }
@@ -122,7 +120,7 @@ final class OffscreenWindowController: NSWindowController {
 
 /// A scene that shows `content` for every route, in a window that stays off screen.
 @MainActor
-final class ContentSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransition> {
+final class ContentSceneCoordinator: SceneCoordinator<TestRoute, SceneTransition> {
     private let content: any ViewPresentable
 
     init(content: any ViewPresentable) {
@@ -136,7 +134,7 @@ final class ContentSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTrans
         false
     }
 
-    override func prepareTransition(for route: TestRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: TestRoute) -> SceneTransition {
         .show(content)
     }
 }
@@ -202,7 +200,7 @@ final class KeptViewCoordinator: ViewCoordinator<TestRoute, BasicViewTransition>
 /// A scene coordinator that asks to stay in the tree after its window closes — the
 /// shape of a window hidden for reuse, or a document window.
 @MainActor
-final class KeptSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransition> {
+final class KeptSceneCoordinator: SceneCoordinator<TestRoute, SceneTransition> {
     init() {
         let window = NSWindow(contentViewController: TestViewController())
         window.isReleasedWhenClosed = false
@@ -213,7 +211,7 @@ final class KeptSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransiti
         false
     }
 
-    override func prepareTransition(for route: TestRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: TestRoute) -> SceneTransition {
         .none()
     }
 }
@@ -357,7 +355,7 @@ final class PresentationRecordingViewCoordinator: ViewCoordinator<TestRoute, Bas
 }
 
 @MainActor
-final class PresentationRecordingSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransition> {
+final class PresentationRecordingSceneCoordinator: SceneCoordinator<TestRoute, SceneTransition> {
     private(set) var presentationCallbackCount = 0
     private(set) var lastPresentationContext: (any Presentable)?
 
@@ -367,7 +365,7 @@ final class PresentationRecordingSceneCoordinator: SceneCoordinator<TestRoute, B
         super.init(windowController: NSWindowController(window: window), initialRoute: nil)
     }
 
-    override func prepareTransition(for route: TestRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: TestRoute) -> SceneTransition {
         .none()
     }
 

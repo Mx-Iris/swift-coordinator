@@ -17,7 +17,7 @@ enum LibraryRoute: Routable {
     case closeSettings
 }
 
-final class LibraryCoordinator: SceneCoordinator<LibraryRoute, BasicSceneTransition> {
+final class LibraryCoordinator: SceneCoordinator<LibraryRoute, SceneTransition> {
     init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
@@ -28,7 +28,7 @@ final class LibraryCoordinator: SceneCoordinator<LibraryRoute, BasicSceneTransit
         super.init(windowController: NSWindowController(window: window), initialRoute: .list)
     }
 
-    override func prepareTransition(for route: LibraryRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: LibraryRoute) -> SceneTransition {
         switch route {
         case .list:
             let listViewController = LibraryViewController()
@@ -94,10 +94,10 @@ enum DocumentRoute: Routable, Codable {
     case detail(itemIdentifier: UUID)
 }
 
-final class DocumentSceneCoordinator: SceneCoordinator<DocumentRoute, BasicSceneTransition> {
+final class DocumentSceneCoordinator: SceneCoordinator<DocumentRoute, SceneTransition> {
     private var selectedItemIdentifier: UUID?
 
-    override func prepareTransition(for route: DocumentRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: DocumentRoute) -> SceneTransition {
         switch route {
         case .list:
             selectedItemIdentifier = nil

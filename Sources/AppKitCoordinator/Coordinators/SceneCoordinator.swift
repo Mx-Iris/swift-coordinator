@@ -3,9 +3,13 @@
 public import AppKit
 import OSLog
 
-open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Coordinator<Route, Transition>, WindowPresentable where Transition.WindowController: NSWindowController, Transition.ViewController: NSViewController {
+open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Coordinator<Route, Transition>, WindowPresentable where Transition.Target: NSWindowController {
     /// The typed root window controller managed by this coordinator.
-    public let rootWindowController: Transition.WindowController
+    public let rootWindowController: Transition.Target
+
+    override var transitionTarget: Transition.Target {
+        rootWindowController
+    }
 
     /// WindowPresentable conformance. Returns the type-erased rootWindowController.
     public var windowController: NSWindowController {
@@ -62,13 +66,13 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
     var isAwaitingRestorationCompletion = false
     #endif
 
-    public init(windowController: Transition.WindowController, initialRoute: Route?) {
+    public init(windowController: Transition.Target, initialRoute: Route?) {
         self.rootWindowController = windowController
         super.init(initialRoute: initialRoute)
         observeRootWindowClose()
     }
 
-    public init(windowController: Transition.WindowController, initialTransition: Transition?) {
+    public init(windowController: Transition.Target, initialTransition: Transition?) {
         self.rootWindowController = windowController
         super.init(initialTransition: initialTransition)
         observeRootWindowClose()
@@ -95,18 +99,14 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
 
     open override func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        let childHold = holdChildren(
-            of: transition.presentables,
-            takingOver: WindowContent.presentables(of: transition, shownOn: rootWindowController)
-        )
-        transition.perform(on: rootWindowController, in: rootWindowController.contentViewController as? Transition.ViewController, with: options) { [weak self] in
-            childHold.end()
-            self?.removeChildrenIfNeeded()
-            #if StateRestoration
+        #if StateRestoration
+        super.performTransition(transition, with: options) { [weak self] in
             self?.invalidateRestorationStateIfNeeded()
-            #endif
             completion?()
         }
+        #else
+        super.performTransition(transition, with: options, completion: completion)
+        #endif
     }
 
     ///

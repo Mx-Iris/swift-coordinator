@@ -1,38 +1,36 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-import AppKit
+public import AppKit
 
+///
+/// Describes one step of navigation, and what it shows.
+///
+/// `Target` is the type of what the transition is performed on: the view controller of a
+/// `ViewCoordinator`, the window controller of a `SceneCoordinator`, or the application. The
+/// transitions of a container view controller, such as `NSSplitViewController`, exist only where
+/// that is the target. From the coordinator of a window, name it: `.perform(_:on:)`.
+///
 @MainActor
-public struct Transition<WindowController, ViewController>: TransitionProtocol {
-    ///
-    /// What a transition works with when it is performed: the performing
-    /// coordinator's window controller and view controller, and the options the
-    /// route was triggered with.
-    ///
+public struct Transition<Target: AnyObject>: TransitionProtocol {
+    @available(*, unavailable, renamed: "Target")
+    public typealias ViewController = Target
+
+    @available(*, unavailable, renamed: "Target")
+    public typealias WindowController = Target
+
+    /// What a transition works with when it is performed.
     @MainActor
     public struct Context {
-        /// The window controller of the coordinator performing the transition, or
-        /// `nil` for coordinators without one.
-        public let windowController: WindowController?
+        ///
+        /// What the transition is performed on.
+        ///
+        /// Its type has a more specific name for it too: `viewController`, `windowController` or
+        /// `application`.
+        ///
+        public let target: Target
 
         /// The options the route was triggered with.
         public let options: TransitionOptions
-
-        /// The view controller the coordinator passed in, before any fallback.
-        let providedViewController: ViewController?
-
-        ///
-        /// The view controller the transition targets: the one the coordinator passed
-        /// in, otherwise the window controller's current content view controller.
-        ///
-        /// Read it when it is needed rather than up front: in a `.multiple` chain an
-        /// earlier step, such as `.show(_:)`, may install the content view controller
-        /// that a later step targets.
-        ///
-        public var viewController: ViewController? {
-            providedViewController
-                ?? ((windowController as? NSWindowController)?.contentViewController as? ViewController)
-        }
     }
 
     // MARK: Stored properties
@@ -58,7 +56,7 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
     ///     completion.
     ///
     public init(
-        presentables: [any Presentable],
+        presentables: [any Presentable] = [],
         perform: @escaping @MainActor (_ context: Context, _ completion: @escaping PresentationHandler) -> Void
     ) {
         self.init(presentables: presentables, windowContents: [], perform: perform)
@@ -76,19 +74,38 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
 
     // MARK: Performing
 
-    public func perform(on windowController: WindowController?, in viewController: ViewController?, with options: TransitionOptions, completion: PresentationHandler?) {
+    public func perform(on target: Target, with options: TransitionOptions, completion: PresentationHandler?) {
         let completionGuard = CompletionGuard(completion: completion, transitionDescription: String(describing: Self.self))
-        let context = Context(windowController: windowController, options: options, providedViewController: viewController)
+        let context = Context(target: target, options: options)
         performClosure(context) { completionGuard.fulfill() }
     }
 
-    /// Performs the transition with a context another transition was given, keeping
-    /// its view controller unresolved so this transition resolves it when it runs.
+    /// Performs the transition with the context another transition was given.
     func perform(in context: Context, completion: PresentationHandler?) {
-        perform(on: context.windowController, in: context.providedViewController, with: context.options, completion: completion)
+        perform(on: context.target, with: context.options, completion: completion)
     }
 }
 
 extension Transition: WindowContentProviding {}
+
+extension Transition.Context where Target: NSViewController {
+    /// The view controller of the coordinator performing the transition.
+    public var viewController: Target { target }
+}
+
+extension Transition.Context where Target: NSWindowController {
+    ///
+    /// The window controller of the coordinator performing the transition.
+    ///
+    /// Reading its `window` loads the window. Read `isWindowLoaded` first in a transition that has
+    /// nothing to do for a window that was never shown.
+    ///
+    public var windowController: Target { target }
+}
+
+extension Transition.Context where Target: NSApplication {
+    /// The application.
+    public var application: Target { target }
+}
 
 #endif

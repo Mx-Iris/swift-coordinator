@@ -439,11 +439,11 @@ final class CoordinatorTests: XCTestCase {
         }
     }
 
-    /// `.perform(_:on:in:)` also adapts a transition of another type to the coordinator's.
+    /// `.perform(_:on:)` also adapts a transition of another type to the coordinator's.
     func testShowPerformedOnTheScenesOwnWindowTakesOverTheCoordinator() {
         assertTheSceneTakesOverWhatItsContentPresents { sceneCoordinator, presentedCoordinator in
             sceneCoordinator.performTransition(
-                .perform(BasicSceneTransition.show(presentedCoordinator), on: sceneCoordinator.rootWindowController, in: TestViewController())
+                .perform(SceneTransition.show(presentedCoordinator), on: sceneCoordinator.rootWindowController)
             )
         }
     }
@@ -456,7 +456,7 @@ final class CoordinatorTests: XCTestCase {
     ///
     func testCoordinatorTakenOverStaysWhenAnotherTransitionEndsBeforeTheChainDoes() {
         var finishChain: PresentationHandler?
-        let unfinishedTransition = BasicSceneTransition(presentables: []) { _, completion in
+        let unfinishedTransition = SceneTransition(presentables: []) { _, completion in
             finishChain = completion
         }
 
@@ -497,7 +497,7 @@ final class CoordinatorTests: XCTestCase {
         otherSceneCoordinator.addChild(shownCoordinator)
 
         sceneCoordinator.performTransition(
-            .perform(BasicSceneTransition.show(shownCoordinator), on: otherSceneCoordinator.rootWindowController, in: TestViewController())
+            .perform(SceneTransition.show(shownCoordinator), on: otherSceneCoordinator.rootWindowController)
         )
 
         XCTAssertTrue(otherSceneCoordinator.rootWindowController.contentViewController === shownCoordinator.rootViewController)
@@ -558,42 +558,61 @@ final class CoordinatorTests: XCTestCase {
 
     // MARK: Transition context
 
-    func testContextViewControllerFallsBackToTheWindowControllersContent() {
+    func testContextHasWhatTheTransitionIsPerformedOn() {
+        let viewController = TestViewController()
+        let windowController = NSWindowController(window: nil)
+        var targets: [AnyObject] = []
+
+        BasicViewTransition { context, completion in
+            targets += [context.target, context.viewController]
+            completion()
+        }.perform(on: viewController, with: .default, completion: nil)
+        SceneTransition { context, completion in
+            targets += [context.target, context.windowController]
+            completion()
+        }.perform(on: windowController, with: .default, completion: nil)
+        TestAppCoordinator().performTransition(AppTransition { context, completion in
+            targets += [context.target, context.application]
+            completion()
+        })
+
+        let expectedTargets: [AnyObject] = [viewController, viewController, windowController, windowController, NSApplication.shared, NSApplication.shared]
+        XCTAssertEqual(targets.map(ObjectIdentifier.init), expectedTargets.map(ObjectIdentifier.init))
+    }
+
+    func testPresentOnAWindowPresentsFromItsContent() {
         let contentViewController = TestViewController()
         let window = NSWindow(contentViewController: contentViewController)
         window.isReleasedWhenClosed = false
         let windowController = NSWindowController(window: window)
+        let presentedViewController = TestViewController()
 
-        var targetedViewController: NSViewController?
-        let capturingTransition = BasicSceneTransition(presentables: []) { context, completion in
-            targetedViewController = context.viewController
-            completion()
-        }
-        capturingTransition.perform(on: windowController, in: nil, with: .default, completion: nil)
+        SceneTransition.present(presentedViewController, mode: .animator(TestPresentationAnimator())).perform(on: windowController, with: .default, completion: nil)
+        XCTAssertEqual(contentViewController.presentedViewControllers, [presentedViewController])
 
-        XCTAssertTrue(targetedViewController === contentViewController)
+        SceneTransition.dismiss().perform(on: windowController, with: .default, completion: nil)
+        XCTAssertEqual(contentViewController.presentedViewControllers ?? [], [])
     }
 
-    /// The fallback is resolved when read, so a later step of a `.multiple` chain
-    /// targets the content view controller an earlier step installed.
+    /// The content is read when a step is performed, so a later step of a `.multiple` chain
+    /// presents from the content view controller an earlier step installed.
     func testMultipleChainStepSeesTheContentViewControllerAnEarlierStepInstalled() {
         let window = NSWindow(contentViewController: TestViewController())
         window.isReleasedWhenClosed = false
         let windowController = NSWindowController(window: window)
         let installedViewController = TestViewController()
 
-        let installingStep = BasicSceneTransition(presentables: []) { context, completion in
-            context.windowController?.contentViewController = installedViewController
+        let presentedViewController = TestViewController()
+        let installingStep = SceneTransition { context, completion in
+            context.windowController.contentViewController = installedViewController
             completion()
         }
-        var targetedViewController: NSViewController?
-        let capturingStep = BasicSceneTransition(presentables: []) { context, completion in
-            targetedViewController = context.viewController
-            completion()
-        }
-        BasicSceneTransition.multiple(installingStep, capturingStep).perform(on: windowController, in: nil, with: .default, completion: nil)
+        SceneTransition.multiple(
+            installingStep,
+            .presentOnRoot(presentedViewController, mode: .animator(TestPresentationAnimator()))
+        ).perform(on: windowController, with: .default, completion: nil)
 
-        XCTAssertTrue(targetedViewController === installedViewController)
+        XCTAssertEqual(installedViewController.presentedViewControllers, [presentedViewController])
     }
 
     func testMultipleChainExecutesInOrderAndCompletesOnce() {
@@ -606,7 +625,7 @@ final class CoordinatorTests: XCTestCase {
         }
 
         var completionCallCount = 0
-        BasicViewTransition.multiple(step(1), step(2), step(3)).perform(on: nil, in: nil, with: .default) {
+        BasicViewTransition.multiple(step(1), step(2), step(3)).perform(on: TestViewController(), with: .default) {
             completionCallCount += 1
         }
 
@@ -626,7 +645,7 @@ final class CoordinatorTests: XCTestCase {
             driver.makeTransition(),
             .perform { events.append("action") },
             lastStep
-        ).perform(on: nil, in: nil, with: .default) {
+        ).perform(on: TestViewController(), with: .default) {
             events.append("completion")
         }
         XCTAssertEqual(events, [], "The action must wait for the step before it.")
@@ -637,12 +656,26 @@ final class CoordinatorTests: XCTestCase {
 
     // MARK: Completion discipline
 
-    func testPresentWithNilContextStillCallsCompletion() {
-        var completed = false
-        BasicViewTransition.present(TestViewController(), mode: .sheet).perform(on: nil, in: nil, with: .default) {
-            completed = true
+    /// There is nothing to present from, but a `.multiple` chain must not stall.
+    func testPresentingAndDismissingInAWindowWithoutContentComplete() {
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let presentedViewController = TestViewController()
+        let transitions: [SceneTransition] = [
+            .present(presentedViewController, mode: .sheet),
+            .presentOnRoot(presentedViewController, mode: .sheet),
+            .dismiss(),
+            .dismissToRoot(),
+        ]
+        for windowController in [NSWindowController(window: window), NSWindowController(window: nil)] {
+            XCTAssertNil(windowController.contentViewController)
+            for transition in transitions {
+                var completionCount = 0
+                transition.perform(on: windowController, with: .default) { completionCount += 1 }
+                XCTAssertEqual(completionCount, 1)
+            }
         }
-        XCTAssertTrue(completed)
+        XCTAssertNil(presentedViewController.presentingViewController)
     }
 
     func testCompletionGuardReportsDroppedCompletion() {
@@ -652,7 +685,7 @@ final class CoordinatorTests: XCTestCase {
         CompletionGuard.violationHandler = { violation, _ in recordedViolations.append(violation) }
 
         let droppingTransition = BasicViewTransition(presentables: []) { _, _ in }
-        droppingTransition.perform(on: nil, in: nil, with: .default) {}
+        droppingTransition.perform(on: TestViewController(), with: .default) {}
 
         XCTAssertEqual(recordedViolations, [.droppedWithoutCalling])
     }
@@ -668,7 +701,7 @@ final class CoordinatorTests: XCTestCase {
             completion()
             completion()
         }
-        doubleCallingTransition.perform(on: nil, in: nil, with: .default) {
+        doubleCallingTransition.perform(on: TestViewController(), with: .default) {
             completionCallCount += 1
         }
 
@@ -827,7 +860,7 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertEqual(firstPresented.presentedViewControllers?.count, 1)
 
         var completed = false
-        BasicViewTransition.dismissToRoot().perform(on: nil, in: rootViewController, with: .default) { completed = true }
+        BasicViewTransition.dismissToRoot().perform(on: rootViewController, with: .default) { completed = true }
 
         XCTAssertTrue(completed)
         XCTAssertEqual(rootViewController.presentedViewControllers?.count ?? 0, 0)
@@ -842,7 +875,7 @@ final class CoordinatorTests: XCTestCase {
 
         var completed = false
         var endResponse: NSApplication.ModalResponse?
-        BasicSceneTransition.beginSheet(TestViewController(), onEnd: { endResponse = $0 }).perform(on: parentWindowController, in: nil, with: .default) {
+        SceneTransition.beginSheet(TestViewController(), onEnd: { endResponse = $0 }).perform(on: parentWindowController, with: .default) {
             completed = true
         }
 
@@ -850,7 +883,7 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertNil(endResponse)
 
         var endCompleted = false
-        BasicSceneTransition.endSheet(response: .cancel).perform(on: parentWindowController, in: nil, with: .default) {
+        SceneTransition.endSheet(response: .cancel).perform(on: parentWindowController, with: .default) {
             endCompleted = true
         }
         XCTAssertTrue(endCompleted)
@@ -1004,7 +1037,7 @@ final class CoordinatorTests: XCTestCase {
         owningViewController.view.addSubview(containerView)
         let embeddedViewController = TestViewController()
 
-        BasicViewTransition.embed(embeddedViewController, in: containerView).perform(on: nil, in: nil, with: .default, completion: nil)
+        BasicViewTransition.embed(embeddedViewController, in: containerView).perform(on: TestViewController(), with: .default, completion: nil)
 
         XCTAssertTrue(embeddedViewController.parent === owningViewController)
         XCTAssertTrue(embeddedViewController.view.superview === containerView)
@@ -1034,7 +1067,7 @@ final class CoordinatorTests: XCTestCase {
         let contextViewController = TestViewController()
         let embeddedViewController = TestViewController()
 
-        BasicViewTransition.embed(embeddedViewController, in: orphanView).perform(on: nil, in: contextViewController, with: .default, completion: nil)
+        BasicViewTransition.embed(embeddedViewController, in: orphanView).perform(on: contextViewController, with: .default, completion: nil)
 
         XCTAssertTrue(embeddedViewController.parent === contextViewController)
         XCTAssertTrue(embeddedViewController.view.superview === orphanView)
@@ -1083,7 +1116,7 @@ final class CoordinatorTests: XCTestCase {
         let firstPopoverContent = TestViewController()
         AppTransition
             .popover(firstPopoverContent, relativeTo: firstHostViewController.view.bounds, of: firstHostViewController.view, preferredEdge: .minY)
-            .perform(on: nil, in: nil, with: .default, completion: nil)
+            .perform(on: NSApplication.shared, with: .default, completion: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
         guard firstPopoverContent.view.window != nil else {
@@ -1093,7 +1126,7 @@ final class CoordinatorTests: XCTestCase {
         let secondPopoverContent = TestViewController()
         AppTransition
             .popover(secondPopoverContent, relativeTo: secondHostViewController.view.bounds, of: secondHostViewController.view, preferredEdge: .minY)
-            .perform(on: nil, in: nil, with: .default, completion: nil)
+            .perform(on: NSApplication.shared, with: .default, completion: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
         XCTAssertNotNil(secondPopoverContent.view.window)
@@ -1107,7 +1140,7 @@ final class CoordinatorTests: XCTestCase {
         }
         XCTAssertNotNil(firstPopoverContent.view.window, "A popover in another window must survive.")
 
-        AppTransition.closePopover().perform(on: nil, in: nil, with: .default, completion: nil)
+        AppTransition.closePopover().perform(on: NSApplication.shared, with: .default, completion: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
@@ -1130,9 +1163,9 @@ final class CoordinatorTests: XCTestCase {
 
         var completed = false
         var reportedResponse: NSApplication.ModalResponse?
-        BasicSceneTransition
+        SceneTransition
             .beginSheet(alert, onEnd: { reportedResponse = $0 })
-            .perform(on: parentWindowController, in: nil, with: .default) { completed = true }
+            .perform(on: parentWindowController, with: .default) { completed = true }
 
         XCTAssertTrue(completed)
         XCTAssertNil(reportedResponse, "The response must not be known until the alert is dismissed.")
@@ -1148,17 +1181,17 @@ final class CoordinatorTests: XCTestCase {
 
     /// Completion discipline: without a window to attach to there is nothing to show,
     /// but the completion must still fire exactly once or a `.multiple` chain stalls.
-    func testAlertAndPanelSheetsStillCompleteWithoutAWindowContext() {
+    func testAlertAndPanelSheetsStillCompleteWithoutAWindow() {
         var alertCompletionCount = 0
-        BasicSceneTransition
+        SceneTransition
             .beginSheet(NSAlert())
-            .perform(on: nil, in: nil, with: .default) { alertCompletionCount += 1 }
+            .perform(on: NSWindowController(window: nil), with: .default) { alertCompletionCount += 1 }
         XCTAssertEqual(alertCompletionCount, 1)
 
         var panelCompletionCount = 0
-        BasicSceneTransition
+        SceneTransition
             .beginSheet(NSSavePanel())
-            .perform(on: nil, in: nil, with: .default) { panelCompletionCount += 1 }
+            .perform(on: NSWindowController(window: nil), with: .default) { panelCompletionCount += 1 }
         XCTAssertEqual(panelCompletionCount, 1)
     }
 
@@ -1171,7 +1204,7 @@ final class CoordinatorTests: XCTestCase {
         let animator = TestPresentationAnimator()
         rootViewController.present(earlierPresented, animator: animator)
 
-        BasicViewTransition.present(newlyPresented, mode: .animator(animator)).perform(on: nil, in: rootViewController, with: .default, completion: nil)
+        BasicViewTransition.present(newlyPresented, mode: .animator(animator)).perform(on: rootViewController, with: .default, completion: nil)
 
         XCTAssertTrue(newlyPresented.presentingViewController === earlierPresented)
     }
@@ -1183,7 +1216,7 @@ final class CoordinatorTests: XCTestCase {
         let animator = TestPresentationAnimator()
         rootViewController.present(earlierPresented, animator: animator)
 
-        BasicViewTransition.presentOnRoot(newlyPresented, mode: .animator(animator)).perform(on: nil, in: rootViewController, with: .default, completion: nil)
+        BasicViewTransition.presentOnRoot(newlyPresented, mode: .animator(animator)).perform(on: rootViewController, with: .default, completion: nil)
 
         XCTAssertTrue(newlyPresented.presentingViewController === rootViewController)
     }
@@ -1204,7 +1237,7 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertEqual(rootViewController.presentedViewControllers?.count, 2)
 
         var completed = false
-        BasicViewTransition.dismiss().perform(on: nil, in: rootViewController, with: .default) { completed = true }
+        BasicViewTransition.dismiss().perform(on: rootViewController, with: .default) { completed = true }
 
         XCTAssertTrue(completed)
         let remainingPresented = rootViewController.presentedViewControllers ?? []
@@ -1252,13 +1285,13 @@ final class CoordinatorTests: XCTestCase {
 
     func testShowOfAPopoverOfTheOutgoingContentKeepsItOnScreen() throws {
         try assertReplacingTheContentKeepsWhatItPresentsOnScreen(mode: Self.popoverMode) {
-            BasicSceneTransition.show($0).perform(on: $1, in: nil, with: .default, completion: nil)
+            SceneTransition.show($0).perform(on: $1, with: .default, completion: nil)
         }
     }
 
     func testShowOfAPopoverOfAChildOfTheOutgoingContentKeepsItOnScreen() throws {
         try assertReplacingTheContentKeepsWhatItPresentsOnScreen(presentingFromChild: true, mode: Self.popoverMode) {
-            BasicSceneTransition.show($0).perform(on: $1, in: nil, with: .default, completion: nil)
+            SceneTransition.show($0).perform(on: $1, with: .default, completion: nil)
         }
     }
 
@@ -1267,10 +1300,10 @@ final class CoordinatorTests: XCTestCase {
         let (windowController, outgoingContent) = try makeVisibleWindow()
         let window = try XCTUnwrap(windowController.window)
         defer { window.close() }
-        BasicSceneTransition.present(TestViewController(), mode: .sheet).perform(on: windowController, in: nil, with: .default, completion: nil)
+        SceneTransition.present(TestViewController(), mode: .sheet).perform(on: windowController, with: .default, completion: nil)
         XCTAssertNotNil(window.attachedSheet)
 
-        BasicSceneTransition.show(TestViewController()).perform(on: windowController, in: nil, with: .default, completion: nil)
+        SceneTransition.show(TestViewController()).perform(on: windowController, with: .default, completion: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
         XCTAssertNil(window.attachedSheet)
@@ -1282,9 +1315,9 @@ final class CoordinatorTests: XCTestCase {
         let (windowController, content) = try makeVisibleWindow()
         let window = try XCTUnwrap(windowController.window)
         defer { window.close() }
-        BasicSceneTransition.present(TestViewController(), mode: .sheet).perform(on: windowController, in: nil, with: .default, completion: nil)
+        SceneTransition.present(TestViewController(), mode: .sheet).perform(on: windowController, with: .default, completion: nil)
 
-        BasicSceneTransition.show(content).perform(on: windowController, in: nil, with: .default, completion: nil)
+        SceneTransition.show(content).perform(on: windowController, with: .default, completion: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
         XCTAssertNotNil(window.attachedSheet)
@@ -1321,11 +1354,11 @@ final class CoordinatorTests: XCTestCase {
         var presentingViewController = outgoingContent
         if isPresentingFromChild {
             presentingViewController = TestViewController()
-            BasicViewTransition.embed(presentingViewController, in: outgoingContent).perform(on: nil, in: outgoingContent, with: .default, completion: nil)
+            BasicViewTransition.embed(presentingViewController, in: outgoingContent).perform(on: outgoingContent, with: .default, completion: nil)
         }
         let incomingContent = PresentationRecordingViewController()
         incomingContent.preferredContentSize = NSSize(width: 200, height: 100)
-        BasicViewTransition.present(incomingContent, mode: mode(presentingViewController.view)).perform(on: nil, in: presentingViewController, with: .default, completion: nil)
+        BasicViewTransition.present(incomingContent, mode: mode(presentingViewController.view)).perform(on: presentingViewController, with: .default, completion: nil)
         XCTAssertNotNil(incomingContent.presentingViewController, file: file, line: line)
 
         replaceContent(incomingContent, windowController)
@@ -1351,13 +1384,13 @@ final class CoordinatorTests: XCTestCase {
 
         BasicViewTransition
             .embed(outgoingChild, in: containerViewController)
-            .perform(on: nil, in: containerViewController, with: .default, completion: nil)
+            .perform(on: containerViewController, with: .default, completion: nil)
         XCTAssertTrue(containerViewController.children.contains(outgoingChild))
 
         var completed = false
         BasicViewTransition
             .transition(to: incomingChild, in: containerViewController)
-            .perform(on: nil, in: containerViewController, with: TransitionOptions(animated: false)) {
+            .perform(on: containerViewController, with: TransitionOptions(animated: false)) {
                 completed = true
             }
 
@@ -1374,7 +1407,7 @@ final class CoordinatorTests: XCTestCase {
 
         BasicViewTransition
             .transition(to: TestViewController(), in: containerViewController, options: .crossfade)
-            .perform(on: nil, in: containerViewController, with: TransitionOptions(animated: true, duration: 0.8)) { completed = true }
+            .perform(on: containerViewController, with: TransitionOptions(animated: true, duration: 0.8)) { completed = true }
 
         XCTAssertEqual(containerViewController.recordedDuration, 0.8)
         XCTAssertTrue(completed, "Nothing is animated outside a visible window")
@@ -1411,7 +1444,7 @@ final class CoordinatorTests: XCTestCase {
 
         BasicViewTransition
             .transition(to: incomingChild, in: containerViewController, options: .crossfade)
-            .perform(on: nil, in: containerViewController, with: options) {
+            .perform(on: containerViewController, with: options) {
                 completionTime = ProcessInfo.processInfo.systemUptime
                 completion.fulfill()
             }
@@ -1428,7 +1461,7 @@ final class CoordinatorTests: XCTestCase {
         containerViewController.view.wantsLayer = true
         BasicViewTransition
             .embed(TestViewController(), in: containerViewController)
-            .perform(on: nil, in: containerViewController, with: .default, completion: nil)
+            .perform(on: containerViewController, with: .default, completion: nil)
         return containerViewController
     }
 
@@ -1441,7 +1474,7 @@ final class CoordinatorTests: XCTestCase {
         var completed = false
         BasicViewTransition
             .transition(to: incomingChild, in: containerViewController)
-            .perform(on: nil, in: containerViewController, with: .default) { completed = true }
+            .perform(on: containerViewController, with: .default) { completed = true }
 
         XCTAssertTrue(completed)
         XCTAssertTrue(containerViewController.children.contains(incomingChild))
@@ -1598,7 +1631,7 @@ final class CoordinatorTests: XCTestCase {
 
         BasicViewTransition
             .embed(embeddedViewController, in: containerViewController)
-            .perform(on: nil, in: containerViewController, with: .default, completion: nil)
+            .perform(on: containerViewController, with: .default, completion: nil)
 
         XCTAssertEqual(embeddedViewController.presentationCallbackCount, 1)
         XCTAssertTrue((embeddedViewController.lastPresentationContext as? NSViewController) === containerViewController)
@@ -1612,19 +1645,19 @@ final class CoordinatorTests: XCTestCase {
         let secondEmbedded = TestViewController()
 
         var firstCompleted = false
-        BasicViewTransition.embed(firstEmbedded, in: containerViewController).perform(on: nil, in: containerViewController, with: .default) {
+        BasicViewTransition.embed(firstEmbedded, in: containerViewController).perform(on: containerViewController, with: .default) {
             firstCompleted = true
         }
         XCTAssertTrue(firstCompleted)
         XCTAssertTrue(containerViewController.children.contains(firstEmbedded))
         XCTAssertTrue(firstEmbedded.view.superview === containerViewController.view)
 
-        BasicViewTransition.embed(secondEmbedded, in: containerViewController).perform(on: nil, in: containerViewController, with: .default, completion: nil)
+        BasicViewTransition.embed(secondEmbedded, in: containerViewController).perform(on: containerViewController, with: .default, completion: nil)
         XCTAssertFalse(containerViewController.children.contains(firstEmbedded))
         XCTAssertNil(firstEmbedded.view.superview)
         XCTAssertTrue(containerViewController.children.contains(secondEmbedded))
 
-        BasicViewTransition.removeEmbedded(secondEmbedded).perform(on: nil, in: containerViewController, with: .default, completion: nil)
+        BasicViewTransition.removeEmbedded(secondEmbedded).perform(on: containerViewController, with: .default, completion: nil)
         XCTAssertTrue(containerViewController.children.isEmpty)
         XCTAssertNil(secondEmbedded.view.superview)
     }
@@ -1638,14 +1671,14 @@ final class CoordinatorTests: XCTestCase {
         _ = splitViewController.view
 
         var completed = false
-        ViewTransition<NSSplitViewController>.collapseItem(at: 0).perform(on: nil, in: splitViewController, with: TransitionOptions(animated: false)) {
+        SplitTransition.collapseItem(at: 0).perform(on: splitViewController, with: TransitionOptions(animated: false)) {
             completed = true
         }
 
         XCTAssertTrue(completed)
         XCTAssertTrue(splitViewController.splitViewItems[0].isCollapsed)
 
-        ViewTransition<NSSplitViewController>.expandItem(at: 0).perform(on: nil, in: splitViewController, with: TransitionOptions(animated: false), completion: nil)
+        SplitTransition.expandItem(at: 0).perform(on: splitViewController, with: TransitionOptions(animated: false), completion: nil)
         XCTAssertFalse(splitViewController.splitViewItems[0].isCollapsed)
     }
 
@@ -1668,7 +1701,7 @@ final class CoordinatorTests: XCTestCase {
         tabViewController.addTabViewItem(NSTabViewItem(viewController: TestViewController()))
         tabViewController.addTabViewItem(NSTabViewItem(viewController: TestViewController()))
 
-        ViewTransition<NSTabViewController>.selectItem(at: 1).perform(on: nil, in: tabViewController, with: .default, completion: nil)
+        TabTransition.selectItem(at: 1).perform(on: tabViewController, with: .default, completion: nil)
 
         XCTAssertEqual(tabViewController.selectedTabViewItemIndex, 1)
     }
@@ -1680,7 +1713,7 @@ final class CoordinatorTests: XCTestCase {
         tabViewController.addTabViewItem(NSTabViewItem(viewController: keptViewController))
         tabViewController.addTabViewItem(NSTabViewItem(viewController: removedViewController))
 
-        ViewTransition<NSTabViewController>.removeItem(at: 1).perform(on: nil, in: tabViewController, with: .default, completion: nil)
+        TabTransition.removeItem(at: 1).perform(on: tabViewController, with: .default, completion: nil)
 
         XCTAssertEqual(tabViewController.tabViewItems.map(\.viewController), [keptViewController])
     }
@@ -1690,12 +1723,12 @@ final class CoordinatorTests: XCTestCase {
     func testBeginModalAndEndModalUnwindSessionsInLIFOOrder() throws {
         defer {
             // Always unwind, even on assertion failure, so later tests are unaffected.
-            AppTransition.endModal().perform(on: nil, in: nil, with: .default, completion: nil)
-            AppTransition.endModal().perform(on: nil, in: nil, with: .default, completion: nil)
+            AppTransition.endModal().perform(on: NSApplication.shared, with: .default, completion: nil)
+            AppTransition.endModal().perform(on: NSApplication.shared, with: .default, completion: nil)
         }
 
         var firstCompleted = false
-        AppTransition.beginModal(TestViewController()).perform(on: nil, in: nil, with: .default) {
+        AppTransition.beginModal(TestViewController()).perform(on: NSApplication.shared, with: .default) {
             firstCompleted = true
         }
         XCTAssertTrue(firstCompleted)
@@ -1703,15 +1736,15 @@ final class CoordinatorTests: XCTestCase {
             throw XCTSkip("Window server unavailable; cannot run modal sessions in this environment.")
         }
 
-        AppTransition.beginModal(TestViewController()).perform(on: nil, in: nil, with: .default, completion: nil)
+        AppTransition.beginModal(TestViewController()).perform(on: NSApplication.shared, with: .default, completion: nil)
         let secondModalWindow = NSApplication.shared.modalWindow
         XCTAssertNotNil(secondModalWindow)
         XCTAssertFalse(secondModalWindow === firstModalWindow)
 
-        AppTransition.endModal().perform(on: nil, in: nil, with: .default, completion: nil)
+        AppTransition.endModal().perform(on: NSApplication.shared, with: .default, completion: nil)
         XCTAssertTrue(NSApplication.shared.modalWindow === firstModalWindow)
 
-        AppTransition.endModal().perform(on: nil, in: nil, with: .default, completion: nil)
+        AppTransition.endModal().perform(on: NSApplication.shared, with: .default, completion: nil)
         XCTAssertNil(NSApplication.shared.modalWindow)
     }
 
@@ -1741,12 +1774,12 @@ final class CoordinatorTests: XCTestCase {
         var windowWasModalDuringLoop = false
         scheduleDuringModalLoop(after: 0.05) {
             windowWasModalDuringLoop = NSApplication.shared.modalWindow != nil
-            AppTransition.stopModal(withCode: .OK).perform(on: nil, in: nil, with: .default, completion: nil)
+            AppTransition.stopModal(withCode: .OK).perform(on: NSApplication.shared, with: .default, completion: nil)
         }
 
         var modalResponse: NSApplication.ModalResponse?
         var completed = false
-        AppTransition.runModal(TestViewController(), onEnd: { modalResponse = $0 }).perform(on: nil, in: nil, with: .default) {
+        AppTransition.runModal(TestViewController(), onEnd: { modalResponse = $0 }).perform(on: NSApplication.shared, with: .default) {
             completed = true
         }
 
@@ -1765,7 +1798,7 @@ final class CoordinatorTests: XCTestCase {
         }
 
         var modalResponse: NSApplication.ModalResponse?
-        AppTransition.runModal(TestViewController(), onEnd: { modalResponse = $0 }).perform(on: nil, in: nil, with: .default, completion: nil)
+        AppTransition.runModal(TestViewController(), onEnd: { modalResponse = $0 }).perform(on: NSApplication.shared, with: .default, completion: nil)
 
         XCTAssertEqual(modalResponse, .cancel)
         XCTAssertNil(NSApplication.shared.modalWindow)
@@ -1796,18 +1829,18 @@ final class CoordinatorTests: XCTestCase {
         let firstPopoverContent = TestViewController()
         AppTransition
             .popover(firstPopoverContent, relativeTo: firstHostViewController.view.bounds, of: firstHostViewController.view, preferredEdge: .minY)
-            .perform(on: nil, in: nil, with: .default, completion: nil)
+            .perform(on: NSApplication.shared, with: .default, completion: nil)
         let secondPopoverContent = TestViewController()
         AppTransition
             .popover(secondPopoverContent, relativeTo: secondHostViewController.view.bounds, of: secondHostViewController.view, preferredEdge: .minY)
-            .perform(on: nil, in: nil, with: .default, completion: nil)
+            .perform(on: NSApplication.shared, with: .default, completion: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         guard firstPopoverContent.view.window?.isVisible == true, secondPopoverContent.view.window?.isVisible == true else {
             throw XCTSkip("Popovers did not attach; this environment cannot display popovers.")
         }
-        defer { AppTransition.closePopover().perform(on: nil, in: nil, with: .default, completion: nil) }
+        defer { AppTransition.closePopover().perform(on: NSApplication.shared, with: .default, completion: nil) }
 
-        BasicSceneTransition.closePopoverInContextWindow().perform(on: firstWindowController, in: nil, with: .default, completion: nil)
+        SceneTransition.closePopoverInContextWindow().perform(on: firstWindowController, with: .default, completion: nil)
         let closeDeadline = Date().addingTimeInterval(2.0)
         while firstPopoverContent.view.window?.isVisible == true, Date() < closeDeadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
@@ -1831,7 +1864,7 @@ final class CoordinatorTests: XCTestCase {
 
         let popoverContentViewController = TestViewController()
         var completed = false
-        AppTransition.popover(popoverContentViewController, relativeTo: hostViewController.view.bounds, of: hostViewController.view, preferredEdge: .minY).perform(on: nil, in: nil, with: .default) {
+        AppTransition.popover(popoverContentViewController, relativeTo: hostViewController.view.bounds, of: hostViewController.view, preferredEdge: .minY).perform(on: NSApplication.shared, with: .default) {
             completed = true
         }
         XCTAssertTrue(completed)
@@ -1840,7 +1873,7 @@ final class CoordinatorTests: XCTestCase {
             throw XCTSkip("Popover did not attach; this environment cannot display popovers.")
         }
 
-        AppTransition.closePopover().perform(on: nil, in: nil, with: .default, completion: nil)
+        AppTransition.closePopover().perform(on: NSApplication.shared, with: .default, completion: nil)
         // Closing animates; poll until the content view detaches from the popover window.
         let closeDeadline = Date().addingTimeInterval(2.0)
         while popoverContentViewController.view.window != nil, Date() < closeDeadline {

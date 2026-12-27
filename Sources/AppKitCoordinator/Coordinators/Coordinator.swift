@@ -2,9 +2,28 @@
 
 public import AppKit
 
+///
+/// The base class of every AppKit coordinator: it turns routes into transitions and performs
+/// them.
+///
+/// Subclass `ViewCoordinator`, `SceneCoordinator` or `AppCoordinator` instead of this class. What
+/// a coordinator performs its transitions on is up to them, so the initializers here are not
+/// public. For a type that only hands routes on, conform to `Router`.
+///
 @MainActor
 open class Coordinator<Route: Routable, Transition: TransitionProtocol>: CoordinatorNode, Coordinating, PresentationObserving, NSUserInterfaceValidations {
-    public init(initialRoute: Route?) {
+    ///
+    /// The object the coordinator performs its transitions on. Every direct subclass overrides
+    /// it.
+    ///
+    /// The initializers read it too, for the initial transition, so it has to be available before
+    /// a subclass calls `super.init`.
+    ///
+    var transitionTarget: Transition.Target {
+        fatalError("\(type(of: self)) does not say what it performs its transitions on.")
+    }
+
+    init(initialRoute: Route?) {
         super.init()
         if let initialRoute {
             let initialTransition = prepareTransition(for: initialRoute)
@@ -14,7 +33,7 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
         }
     }
 
-    public init(initialTransition: Transition?) {
+    init(initialTransition: Transition?) {
         super.init()
         initialTransition.map { performTransition($0) }
     }
@@ -43,8 +62,18 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
         fatalError("Please override the \(#function) method.")
     }
 
+    ///
+    /// Performs `transition`. Coordinators it shows become children before it starts, and children
+    /// that have left the screen are removed once it has finished, before `completion` is called.
+    ///
     open func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
-        transition.perform(on: nil, in: nil, with: options) { [weak self] in
+        let transitionTarget = transitionTarget
+        let childHold = holdChildren(
+            of: transition.presentables,
+            takingOver: WindowContent.presentables(of: transition, shownOn: transitionTarget)
+        )
+        transition.perform(on: transitionTarget, with: options) { [weak self] in
+            childHold.end()
             self?.removeChildrenIfNeeded()
             completion?()
         }

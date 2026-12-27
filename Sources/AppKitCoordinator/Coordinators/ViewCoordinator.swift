@@ -2,15 +2,19 @@
 
 public import AppKit
 
-open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coordinator<Route, Transition>, ViewPresentable where Transition.ViewController: NSViewController {
-    public var rootViewController: Transition.ViewController
+open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coordinator<Route, Transition>, ViewPresentable where Transition.Target: NSViewController {
+    public var rootViewController: Transition.Target
 
-    public init(rootViewController: Transition.ViewController, initialRoute: Route?) {
+    override var transitionTarget: Transition.Target {
+        rootViewController
+    }
+
+    public init(rootViewController: Transition.Target, initialRoute: Route?) {
         self.rootViewController = rootViewController
         super.init(initialRoute: initialRoute)
     }
 
-    public init(rootViewController: Transition.ViewController, initialTransition: Transition?) {
+    public init(rootViewController: Transition.Target, initialTransition: Transition?) {
         self.rootViewController = rootViewController
         super.init(initialTransition: initialTransition)
     }
@@ -28,12 +32,7 @@ open class ViewCoordinator<Route: Routable, Transition: TransitionProtocol>: Coo
 
     open override func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        let childHold = holdChildren(of: transition.presentables)
-        transition.perform(on: nil, in: rootViewController, with: options) { [weak self] in
-            childHold.end()
-            self?.removeChildrenIfNeeded()
-            completion?()
-        }
+        super.performTransition(transition, with: options, completion: completion)
     }
 
     ///

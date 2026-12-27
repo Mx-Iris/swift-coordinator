@@ -11,13 +11,10 @@ public enum SplitViewItemKind {
     case inspector
 }
 
-extension Transition where ViewController: NSSplitViewController {
+extension Transition where Target: NSSplitViewController {
     public static func set(_ presentables: [any ViewPresentable]) -> Self {
         Self(presentables: presentables) { context, completion in
-            guard let splitViewController = context.viewController else {
-                completion()
-                return
-            }
+            let splitViewController = context.viewController
             splitViewController.splitViewItems = presentables.map { NSSplitViewItem(viewController: $0.viewController) }
             presentables.forEach { $0.notifyPresented(from: splitViewController) }
             completion()
@@ -26,10 +23,7 @@ extension Transition where ViewController: NSSplitViewController {
 
     public static func set(sidebar: any ViewPresentable, content: any ViewPresentable, inspector: any ViewPresentable) -> Self {
         Self(presentables: [sidebar, content, inspector]) { context, completion in
-            guard let splitViewController = context.viewController else {
-                completion()
-                return
-            }
+            let splitViewController = context.viewController
             splitViewController.splitViewItems = [
                 .init(sidebarWithViewController: sidebar.viewController),
                 .init(viewController: content.viewController),
@@ -42,10 +36,7 @@ extension Transition where ViewController: NSSplitViewController {
 
     public static func set(sidebar: any ViewPresentable, contentList: any ViewPresentable, editor: any ViewPresentable, inspector: any ViewPresentable) -> Self {
         Self(presentables: [sidebar, contentList, editor, inspector]) { context, completion in
-            guard let splitViewController = context.viewController else {
-                completion()
-                return
-            }
+            let splitViewController = context.viewController
             splitViewController.splitViewItems = [
                 .init(sidebarWithViewController: sidebar.viewController),
                 .init(contentListWithViewController: contentList.viewController),
@@ -61,10 +52,7 @@ extension Transition where ViewController: NSSplitViewController {
     /// when the transition options disable it.
     public static func toggleSidebar() -> Self {
         Self(presentables: []) { context, completion in
-            guard let splitViewController = context.viewController else {
-                completion()
-                return
-            }
+            let splitViewController = context.viewController
             context.options.performWithAnimation {
                 splitViewController.toggleSidebar(nil)
             }
@@ -77,10 +65,7 @@ extension Transition where ViewController: NSSplitViewController {
     @available(macOS 14.0, *)
     public static func toggleInspector() -> Self {
         Self(presentables: []) { context, completion in
-            guard let splitViewController = context.viewController else {
-                completion()
-                return
-            }
+            let splitViewController = context.viewController
             context.options.performWithAnimation {
                 splitViewController.toggleInspector(nil)
             }
@@ -102,8 +87,8 @@ extension Transition where ViewController: NSSplitViewController {
 
     private static func setCollapsed(_ collapsed: Bool, itemAt itemIndex: Int) -> Self {
         Self(presentables: []) { context, completion in
-            guard let splitViewController = context.viewController,
-                  splitViewController.splitViewItems.indices.contains(itemIndex)
+            let splitViewController = context.viewController
+            guard splitViewController.splitViewItems.indices.contains(itemIndex)
             else {
                 logger.warning("collapse/expand transition performed without a valid split view item at index \(itemIndex).")
                 completion()
@@ -129,8 +114,8 @@ extension Transition where ViewController: NSSplitViewController {
 
     public static func insert(_ presentable: any ViewPresentable, kind: SplitViewItemKind = .standard, at itemIndex: Int) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let splitViewController = context.viewController,
-                  (0 ... splitViewController.splitViewItems.count).contains(itemIndex)
+            let splitViewController = context.viewController
+            guard (0 ... splitViewController.splitViewItems.count).contains(itemIndex)
             else {
                 logger.warning("insert transition performed without a valid split view item index \(itemIndex).")
                 completion()
@@ -155,8 +140,8 @@ extension Transition where ViewController: NSSplitViewController {
 
     public static func removeItem(at itemIndex: Int) -> Self {
         Self(presentables: []) { context, completion in
-            guard let splitViewController = context.viewController,
-                  splitViewController.splitViewItems.indices.contains(itemIndex)
+            let splitViewController = context.viewController
+            guard splitViewController.splitViewItems.indices.contains(itemIndex)
             else {
                 logger.warning("removeItem transition performed without a valid split view item at index \(itemIndex).")
                 completion()

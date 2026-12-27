@@ -2,8 +2,8 @@
 
 public import AppKit
 
-public typealias SceneTransition<WindowController: NSWindowController, ViewController: NSViewController> = Transition<WindowController, ViewController>
-
-public typealias BasicSceneTransition = SceneTransition<NSWindowController, NSViewController>
+/// The transitions of a `SceneCoordinator`. One with a window controller class of its own uses
+/// `Transition` with that class.
+public typealias SceneTransition = Transition<NSWindowController>
 
 #endif

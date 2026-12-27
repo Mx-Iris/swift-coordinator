@@ -1,5 +1,8 @@
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
-public typealias AppTransition = Transition<Void, Void>
+public import AppKit
+
+/// The transitions of an `AppCoordinator`.
+public typealias AppTransition = Transition<NSApplication>
 
 #endif

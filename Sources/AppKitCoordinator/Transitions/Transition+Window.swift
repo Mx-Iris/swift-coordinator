@@ -3,10 +3,10 @@
 public import AppKit
 import OSLog
 
-extension Transition where WindowController: NSWindowController {
+extension Transition where Target: NSWindowController {
     public static func show() -> Self {
         Self(presentables: []) { context, completion in
-            context.windowController?.showWindow(nil)
+            context.windowController.showWindow(nil)
             completion()
         }
     }
@@ -24,10 +24,7 @@ extension Transition where WindowController: NSWindowController {
     ///
     public static func show(_ presentable: any ViewPresentable) -> Self {
         Self(presentables: [presentable], windowContents: [WindowContent(presentable)]) { context, completion in
-            guard let windowController = context.windowController else {
-                completion()
-                return
-            }
+            let windowController = context.windowController
             let newContent = presentable.viewController
             windowController.contentViewController?.dismissPresentationsBeforeReplacement(by: newContent)
             windowController.contentViewController = newContent
@@ -39,7 +36,7 @@ extension Transition where WindowController: NSWindowController {
 
     public static func close() -> Self {
         Self(presentables: []) { context, completion in
-            context.windowController?.close()
+            context.windowController.close()
             completion()
         }
     }
@@ -48,7 +45,7 @@ extension Transition where WindowController: NSWindowController {
     /// side effects (no window-controller bookkeeping).
     public static func makeKeyAndOrderFront() -> Self {
         Self(presentables: []) { context, completion in
-            context.windowController?.window?.makeKeyAndOrderFront(nil)
+            context.windowController.window?.makeKeyAndOrderFront(nil)
             completion()
         }
     }
@@ -56,7 +53,7 @@ extension Transition where WindowController: NSWindowController {
     /// Orders the context window front without making it key.
     public static func orderFront() -> Self {
         Self(presentables: []) { context, completion in
-            context.windowController?.window?.orderFront(nil)
+            context.windowController.window?.orderFront(nil)
             completion()
         }
     }
@@ -64,7 +61,7 @@ extension Transition where WindowController: NSWindowController {
     /// Removes the context window from the screen without closing it.
     public static func orderOut() -> Self {
         Self(presentables: []) { context, completion in
-            context.windowController?.window?.orderOut(nil)
+            context.windowController.window?.orderOut(nil)
             completion()
         }
     }
@@ -72,7 +69,7 @@ extension Transition where WindowController: NSWindowController {
     /// Centers the context window on the screen.
     public static func center() -> Self {
         Self(presentables: []) { context, completion in
-            context.windowController?.window?.center()
+            context.windowController.window?.center()
             completion()
         }
     }
@@ -85,7 +82,7 @@ extension Transition where WindowController: NSWindowController {
     ///
     public static func cascade(from referenceWindowPresentable: any WindowPresentable) -> Self {
         Self(presentables: []) { context, completion in
-            if let contextWindow = context.windowController?.window,
+            if let contextWindow = context.windowController.window,
                let referenceWindow = referenceWindowPresentable.windowController.windowIfLoaded {
                 let nextTopLeftPoint = referenceWindow.cascadeTopLeft(from: .zero)
                 contextWindow.cascadeTopLeft(from: nextTopLeftPoint)
@@ -97,7 +94,7 @@ extension Transition where WindowController: NSWindowController {
     /// Adds the presentable's window as a native tab of the context window.
     public static func addTabbedWindow(_ presentable: any WindowPresentable, ordered orderingMode: NSWindow.OrderingMode = .above) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let hostWindow = context.windowController?.window, let newWindow = presentable.windowController.window else {
+            guard let hostWindow = context.windowController.window, let newWindow = presentable.windowController.window else {
                 logger.warning("addTabbedWindow transition performed without a window context.")
                 completion()
                 return
@@ -119,7 +116,7 @@ extension Transition where WindowController: NSWindowController {
         Self(presentables: [presentable]) { context, completion in
             // Accessing `window` loads it on purpose: presenting a sheet requires the
             // window to materialize, matching showWindow(_:) semantics.
-            guard let parentWindow = context.windowController?.window, let sheetWindow = presentable.windowController.window else {
+            guard let parentWindow = context.windowController.window, let sheetWindow = presentable.windowController.window else {
                 logger.warning("beginSheet transition performed without a window context.")
                 completion()
                 return
@@ -137,7 +134,7 @@ extension Transition where WindowController: NSWindowController {
     /// Wraps a view-level presentable in a fresh `NSWindow` and presents it as a sheet.
     public static func beginSheet(_ presentable: any ViewPresentable, onEnd sheetEndHandler: (@MainActor (NSApplication.ModalResponse) -> Void)? = nil) -> Self {
         Self(presentables: [presentable]) { context, completion in
-            guard let parentWindow = context.windowController?.window else {
+            guard let parentWindow = context.windowController.window else {
                 logger.warning("beginSheet transition performed without a window context.")
                 completion()
                 return
@@ -182,7 +179,7 @@ extension Transition where WindowController: NSWindowController {
     public static func closePopoverInContextWindow() -> Self {
         Self(presentables: []) { context, completion in
             // A window that was never loaded cannot show a popover; do not load it.
-            if let contextWindow = context.windowController?.windowIfLoaded {
+            if let contextWindow = context.windowController.windowIfLoaded {
                 PopoverRegistry.shared.close(in: contextWindow)
             }
             completion()
@@ -196,7 +193,7 @@ extension Transition where WindowController: NSWindowController {
     ///
     public static func removeFromTabGroup() -> Self {
         Self(presentables: []) { context, completion in
-            guard let contextWindow = context.windowController?.windowIfLoaded,
+            guard let contextWindow = context.windowController.windowIfLoaded,
                   let tabGroup = contextWindow.tabGroup
             else {
                 completion()
@@ -217,7 +214,7 @@ extension Transition where WindowController: NSWindowController {
     ///
     public static func beginSheet(_ alert: NSAlert, onEnd alertEndHandler: (@MainActor (NSApplication.ModalResponse) -> Void)? = nil) -> Self {
         Self(presentables: []) { context, completion in
-            guard let parentWindow = context.windowController?.window else {
+            guard let parentWindow = context.windowController.window else {
                 logger.warning("beginSheet(NSAlert) transition performed without a window context.")
                 completion()
                 return
@@ -239,7 +236,7 @@ extension Transition where WindowController: NSWindowController {
     ///
     public static func beginSheet(_ savePanel: NSSavePanel, onEnd panelEndHandler: (@MainActor (NSApplication.ModalResponse) -> Void)? = nil) -> Self {
         Self(presentables: []) { context, completion in
-            guard let parentWindow = context.windowController?.window else {
+            guard let parentWindow = context.windowController.window else {
                 logger.warning("beginSheet(NSSavePanel) transition performed without a window context.")
                 completion()
                 return
@@ -256,7 +253,7 @@ extension Transition where WindowController: NSWindowController {
     /// Ends the sheet currently attached to the context window (found via `attachedSheet`).
     public static func endSheet(response: NSApplication.ModalResponse = .OK) -> Self {
         Self(presentables: []) { context, completion in
-            if let hostWindow = context.windowController?.window, let attachedSheetWindow = hostWindow.attachedSheet {
+            if let hostWindow = context.windowController.window, let attachedSheetWindow = hostWindow.attachedSheet {
                 hostWindow.endSheet(attachedSheetWindow, returnCode: response)
             }
             completion()
@@ -276,10 +273,54 @@ extension Transition where WindowController: NSWindowController {
     /// Ends the context window itself if it is currently shown as a sheet.
     public static func endSheetOnTop() -> Self {
         Self(presentables: []) { context, completion in
-            if let currentWindow = context.windowController?.window, let sheetParentWindow = currentWindow.sheetParent {
+            if let currentWindow = context.windowController.window, let sheetParentWindow = currentWindow.sheetParent {
                 sheetParentWindow.endSheet(currentWindow)
             }
             completion()
+        }
+    }
+}
+
+// MARK: - From the content of the window
+
+extension Transition where Target: NSWindowController {
+    ///
+    /// Presents a presentable from the window's content view controller, or from what that
+    /// presents most recently.
+    ///
+    /// Like the other transitions here it uses the content the window has when it is performed, so
+    /// in a `.multiple` chain it works with what an earlier `.show(_:)` has put there. A window
+    /// without content logs a warning and completes.
+    ///
+    public static func present(_ presentable: any ViewPresentable, mode: ViewPresentationMode) -> Self {
+        performOnContent(.present(presentable, mode: mode))
+    }
+
+    /// Presents a presentable from the window's content view controller itself.
+    public static func presentOnRoot(_ presentable: any ViewPresentable, mode: ViewPresentationMode) -> Self {
+        performOnContent(.presentOnRoot(presentable, mode: mode))
+    }
+
+    /// Dismisses what is presented most recently above the window's content view controller.
+    public static func dismiss() -> Self {
+        performOnContent(.dismiss())
+    }
+
+    /// Dismisses everything presented above the window's content view controller.
+    public static func dismissToRoot() -> Self {
+        performOnContent(.dismissToRoot())
+    }
+
+    /// Like `perform(_:on:)`, with the content view controller the window has by then. Not public:
+    /// for the transitions of a container, name that instead, and the compiler checks its type.
+    private static func performOnContent(_ transition: BasicViewTransition) -> Self {
+        Self(presentables: transition.presentables) { context, completion in
+            guard let contentViewController = context.windowController.contentViewController else {
+                logger.warning("Couldn't present or dismiss in the window of \(String(describing: context.windowController), privacy: .public): it has no content view controller. Show one first.")
+                completion()
+                return
+            }
+            transition.perform(on: contentViewController, with: context.options, completion: completion)
         }
     }
 }
