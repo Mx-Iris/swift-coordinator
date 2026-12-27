@@ -1,6 +1,6 @@
 # Examples
 
-Two small apps that do the same thing, one with AppKit and one with UIKit. Open `swift-coordinator.xcworkspace` in the root of the repository, choose the scheme `AppKitExample` or `UIKitExample`, and run it. The UIKit app also runs on the Mac, with Mac Catalyst.
+Two small apps that do the same thing, one with AppKit and one with UIKit. Open `SwiftCoordinator.xcworkspace` in the root of the repository, choose the scheme `AppKitExample` or `UIKitExample`, and run it. The UIKit app also runs on the Mac, with Mac Catalyst.
 
 The user signs in, browses a library, adds a book, and opens books in windows of their own.
 

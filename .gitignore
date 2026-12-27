@@ -36,11 +36,7 @@ Carthage/Build
 #
 # Pods/
 Example/
-# Except the shared scheme, which the workspace needs to test the package
-.swiftpm/*
-!.swiftpm/xcode/
-.swiftpm/xcode/*
-!.swiftpm/xcode/xcshareddata/
+.swiftpm
 .build
 
 # Worktrees of this repository

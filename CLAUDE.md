@@ -51,7 +51,7 @@ xcodebuild build -scheme UIKitExample -destination 'generic/platform=iOS Simulat
 | `Examples/` (Xcode project) | the package, by relative path | `AppKitExample` and `UIKitExample`. `Shared` holds their routes and view models, and must import neither AppKit nor UIKit |
 
 - AppKit sources are inside `#if canImport(AppKit) && !targetEnvironment(macCatalyst)`, UIKit sources inside `#if canImport(UIKit)`, so each platform module is empty on the other platform and every target builds everywhere.
-- `swift-coordinator.xcworkspace` holds the package, `Examples` and `TestHost`. `xcodebuild` uses it by itself in the root folder, and then finds only shared schemes. `swift-coordinator-Package` is therefore one, in `.swiftpm/xcode/xcshareddata`: add a new test target there too.
+- `SwiftCoordinator.xcworkspace` holds the package, `Examples` and `TestHost`. `xcodebuild` uses it by itself in the root folder, and then finds only shared schemes. `swift-coordinator-Package` is therefore one of the workspace's: add a new test target to it too.
 - `Exports.swift` in each platform module re-exports the two shared modules with `@_exported import`.
 - Minimum systems: macOS 12, iOS 15, tvOS 15, Mac Catalyst 15, visionOS 1. Tools version 6.4. Every target uses the shared `swiftSettings`: the Swift 6 language mode with `ApproachableConcurrency`, `InternalImportsByDefault`, `MemberImportVisibility` and `ExistentialAny`.
 - `ReadmeExampleTests.swift` in both platform test targets contains the README's getting-started examples verbatim, `ReadmeAnimationHostedTests.swift` in `TestHost` its custom animation. Change them together.

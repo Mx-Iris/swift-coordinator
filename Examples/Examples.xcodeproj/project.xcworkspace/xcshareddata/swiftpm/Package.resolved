@@ -1,0 +1,15 @@
+{
+  "originHash" : "68ef69563d448b9791b1d79bf7e16458b1ed071c3d1ea687bdd40f050ebd3efa",
+  "pins" : [
+    {
+      "identity" : "rxswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ReactiveX/RxSwift",
+      "state" : {
+        "revision" : "132aea4f236ccadc51590b38af0357a331d51fa2",
+        "version" : "6.10.2"
+      }
+    }
+  ],
+  "version" : 3
+}
