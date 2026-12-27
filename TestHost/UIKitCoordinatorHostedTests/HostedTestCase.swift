@@ -135,15 +135,8 @@ class HostedTestCase: XCTestCase {
     /// Returns the identifier of the scene's session instead of the scene, because a reference to
     /// the scene could keep its windows alive.
     ///
-    /// - Parameter waitsUntilOpened:
-    ///     `false` returns as soon as the scene is attached. For a test that expects the window to be
-    ///     released: on Mac Catalyst, `NSApplication` retains the event it has handled last, and that
-    ///     its window. In an application the next event replaces it, but none is handled while a test
-    ///     runs. So the scene has to close before its window gets one.
-    ///
     @discardableResult
     @nonobjc func openScene(
-        waitsUntilOpened: Bool = true,
         file: StaticString = #filePath,
         line: UInt = #line,
         connecting connectionHandler: @escaping @MainActor (UIWindowScene) -> UIWindow?
@@ -164,7 +157,7 @@ class HostedTestCase: XCTestCase {
                     }
                 }
             },
-            isRequestFinished: { !waitsUntilOpened || requestError != nil || errorHandlerContent == nil },
+            isRequestFinished: { requestError != nil || errorHandlerContent == nil },
             requestError: { requestError },
             connecting: { windowScene, _ in connectionHandler(windowScene) },
             file: file,
@@ -298,13 +291,21 @@ class HostedTestCase: XCTestCase {
 
     /// Waits until everything in `releaseRecord` is released. When something is left at the deadline,
     /// the failure names all of it, because that tells most about what retains it.
+    ///
+    /// Has AppKit let go of the event it has handled last meanwhile, see `AppKitCurrentEvent`.
     @nonobjc func waitUntilReleased(
         _ releaseRecord: ReleaseRecord,
         timeout: TimeInterval = HostedTestCase.defaultTimeout,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
-        _ = await becomesTrue(within: timeout) { releaseRecord.remainingNames.isEmpty }
+        var isCurrentEventReplaced = false
+        _ = await becomesTrue(within: timeout) {
+            // Each time, because AppKit can handle an event of the closing window in between.
+            isCurrentEventReplaced = AppKitCurrentEvent.replace()
+            return releaseRecord.remainingNames.isEmpty
+        }
+        XCTAssertTrue(isCurrentEventReplaced, "AppKit can still retain the event it has handled last", file: file, line: line)
         let remainingNames = releaseRecord.remainingNames
         XCTAssertTrue(remainingNames.isEmpty, "Still in memory after \(timeout) s: \(remainingNames.joined(separator: ", "))", file: file, line: line)
     }

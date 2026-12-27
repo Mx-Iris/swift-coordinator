@@ -130,6 +130,12 @@ final class ContentSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTrans
         super.init(windowController: OffscreenWindowController(), initialRoute: nil)
     }
 
+    /// Its window never comes on screen, so a parent would drop it after the first route, and its
+    /// children with it.
+    override var isRemovableFromParent: Bool {
+        false
+    }
+
     override func prepareTransition(for route: TestRoute) -> BasicSceneTransition {
         .show(content)
     }

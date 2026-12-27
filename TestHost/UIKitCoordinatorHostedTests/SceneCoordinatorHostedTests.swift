@@ -103,7 +103,7 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         let parentCoordinator = RecordingViewCoordinator()
         // Only the parent and the scene delegate retain them, as in an application.
         let releaseRecord = ReleaseRecord()
-        let sessionIdentifier = try await openScene(waitsUntilOpened: false) { windowScene in
+        let sessionIdentifier = try await openScene { windowScene in
             let createdContentCoordinator = RecordingViewCoordinator()
             let createdCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(createdContentCoordinator))
             parentCoordinator.addChild(createdCoordinator)
@@ -127,7 +127,7 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
     func testCoordinatorLetsGoOfItsSceneOnceThatHasDisconnected() async throws {
         let releaseRecord = ReleaseRecord()
         var createdCoordinator: TestSceneCoordinator?
-        try await openScene(waitsUntilOpened: false) { windowScene in
+        try await openScene { windowScene in
             let sceneCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(UIViewController()))
             createdCoordinator = sceneCoordinator
             releaseRecord.add(sceneAndDelegateOf: windowScene)
@@ -742,9 +742,7 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
 
     private func assertSceneThatDisconnectsWhileShowIsWaitingIsReleased(showsWhatIsBeingDismissed: Bool) async throws {
         let parentCoordinator = RecordingViewCoordinator()
-        // Only the parent retains it, as in an application. While `.show(_:)` waits, that does too,
-        // so its release tells that nothing of the wait is left. The window cannot be checked here:
-        // it has been open for long enough to get events, see `openScene(waitsUntilOpened:)`.
+        // Only the parent and the scene delegate retain them, as in an application.
         weak var sceneCoordinator: TestSceneCoordinator?
         weak var closingViewController: UIViewController?
         let releaseRecord = ReleaseRecord()
@@ -754,6 +752,8 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
             parentCoordinator.addChild(createdCoordinator)
             sceneCoordinator = createdCoordinator
             releaseRecord.add(createdCoordinator, as: "the scene coordinator")
+            releaseRecord.add(createdCoordinator.window, as: "the window")
+            releaseRecord.add(sceneAndDelegateOf: windowScene)
             return createdCoordinator.window
         }
         try await waitForCompletion("presenting") { completion in
@@ -764,11 +764,12 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
 
         func showDuringADismissal() {
             let newContent = (showsWhatIsBeingDismissed ? closingViewController : nil) ?? UIViewController()
+            releaseRecord.add(newContent, as: "the new content")
             closingViewController?.dismiss(animated: true)
             sceneCoordinator?.performTransition(.show(newContent)) { completionProbe.recordCall() }
         }
         showDuringADismissal()
-        XCTAssertEqual(releaseRecord.remainingNames.count, 1)
+        XCTAssertEqual(releaseRecord.remainingNames.count, 5)
         XCTAssertEqual(completionProbe.callCount, 0)
         await closeScene(withSessionIdentifier: sessionIdentifier)
 
