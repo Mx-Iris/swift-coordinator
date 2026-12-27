@@ -1102,45 +1102,110 @@ final class CoordinatorTests: XCTestCase {
     // which must not take it off the screen again. Not tested with a modal window: its modal loop
     // may not end in a test process, which receives no events.
 
+    /// The new content of a window can be what the outgoing one presents. Ending that
+    /// presentation must not take it out of the window again.
     func testSetRootOfASheetOfTheOutgoingRootKeepsItOnScreen() throws {
-        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { _ in .sheet }
+        try assertReplacingTheContentKeepsWhatItPresentsOnScreen(mode: { _ in .sheet }) { $0.setRoot(for: $1.window!) }
     }
 
     func testSetRootOfAPopoverOfTheOutgoingRootKeepsItOnScreen() throws {
-        try assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen { .popover(relativeTo: $0.bounds, of: $0, preferredEdge: .maxY) }
+        try assertReplacingTheContentKeepsWhatItPresentsOnScreen(mode: Self.popoverMode) { $0.setRoot(for: $1.window!) }
     }
 
-    private func assertSetRootKeepsWhatTheOutgoingRootPresentsOnScreen(
-        mode: (_ outgoingRootView: NSView) -> ViewPresentationMode,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) throws {
-        let outgoingRoot = TestViewController()
-        let window = NSWindow(contentViewController: outgoingRoot)
+    func testSetRootOfAPopoverOfAChildOfTheOutgoingRootKeepsItOnScreen() throws {
+        try assertReplacingTheContentKeepsWhatItPresentsOnScreen(presentingFromChild: true, mode: Self.popoverMode) { $0.setRoot(for: $1.window!) }
+    }
+
+    func testShowOfAPopoverOfTheOutgoingContentKeepsItOnScreen() throws {
+        try assertReplacingTheContentKeepsWhatItPresentsOnScreen(mode: Self.popoverMode) {
+            BasicSceneTransition.show($0).perform(on: $1, in: nil, with: .default, completion: nil)
+        }
+    }
+
+    func testShowOfAPopoverOfAChildOfTheOutgoingContentKeepsItOnScreen() throws {
+        try assertReplacingTheContentKeepsWhatItPresentsOnScreen(presentingFromChild: true, mode: Self.popoverMode) {
+            BasicSceneTransition.show($0).perform(on: $1, in: nil, with: .default, completion: nil)
+        }
+    }
+
+    /// Once its presenting view controller has left the window, no `.dismiss()` reaches a sheet.
+    func testShowDismissesTheSheetOfTheOutgoingContent() throws {
+        let (windowController, outgoingContent) = try makeVisibleWindow()
+        let window = try XCTUnwrap(windowController.window)
+        defer { window.close() }
+        BasicSceneTransition.present(TestViewController(), mode: .sheet).perform(on: windowController, in: nil, with: .default, completion: nil)
+        XCTAssertNotNil(window.attachedSheet)
+
+        BasicSceneTransition.show(TestViewController()).perform(on: windowController, in: nil, with: .default, completion: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(outgoingContent.presentedViewControllers?.count ?? 0, 0)
+    }
+
+    /// A route that shows the window's content again, as a step of its chain, replaces nothing.
+    func testShowOfTheCurrentContentKeepsItsSheet() throws {
+        let (windowController, content) = try makeVisibleWindow()
+        let window = try XCTUnwrap(windowController.window)
+        defer { window.close() }
+        BasicSceneTransition.present(TestViewController(), mode: .sheet).perform(on: windowController, in: nil, with: .default, completion: nil)
+
+        BasicSceneTransition.show(content).perform(on: windowController, in: nil, with: .default, completion: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+
+        XCTAssertNotNil(window.attachedSheet)
+        XCTAssertEqual(content.presentedViewControllers?.count, 1)
+    }
+
+    private static func popoverMode(relativeTo presentingView: NSView) -> ViewPresentationMode {
+        .popover(relativeTo: presentingView.bounds, of: presentingView, preferredEdge: .maxY)
+    }
+
+    private func makeVisibleWindow() throws -> (windowController: NSWindowController, content: NSViewController) {
+        let content = TestViewController()
+        let window = NSWindow(contentViewController: content)
         window.isReleasedWhenClosed = false
         window.setContentSize(NSSize(width: 320, height: 240))
         window.orderFrontRegardless()
-        defer { window.close() }
         guard window.isVisible else {
+            window.close()
             throw XCTSkip("Window server unavailable; cannot order windows in this environment.")
         }
-        let incomingRoot = PresentationRecordingViewController()
-        incomingRoot.preferredContentSize = NSSize(width: 200, height: 100)
-        BasicViewTransition.present(incomingRoot, mode: mode(outgoingRoot.view)).perform(on: nil, in: outgoingRoot, with: .default, completion: nil)
-        XCTAssertNotNil(incomingRoot.presentingViewController, file: file, line: line)
+        return (NSWindowController(window: window), content)
+    }
 
-        incomingRoot.setRoot(for: window)
+    private func assertReplacingTheContentKeepsWhatItPresentsOnScreen(
+        presentingFromChild isPresentingFromChild: Bool = false,
+        mode: (_ presentingView: NSView) -> ViewPresentationMode,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        replaceContent: (_ incomingContent: NSViewController, _ windowController: NSWindowController) -> Void
+    ) throws {
+        let (windowController, outgoingContent) = try makeVisibleWindow()
+        let window = try XCTUnwrap(windowController.window)
+        defer { window.close() }
+        var presentingViewController = outgoingContent
+        if isPresentingFromChild {
+            presentingViewController = TestViewController()
+            BasicViewTransition.embed(presentingViewController, in: outgoingContent).perform(on: nil, in: outgoingContent, with: .default, completion: nil)
+        }
+        let incomingContent = PresentationRecordingViewController()
+        incomingContent.preferredContentSize = NSSize(width: 200, height: 100)
+        BasicViewTransition.present(incomingContent, mode: mode(presentingViewController.view)).perform(on: nil, in: presentingViewController, with: .default, completion: nil)
+        XCTAssertNotNil(incomingContent.presentingViewController, file: file, line: line)
+
+        replaceContent(incomingContent, windowController)
         // Ending a presentation is animated.
         RunLoop.main.run(until: Date().addingTimeInterval(1))
 
-        XCTAssertTrue(window.contentViewController === incomingRoot, file: file, line: line)
-        XCTAssertTrue(incomingRoot.view.window === window, file: file, line: line)
+        XCTAssertTrue(window.contentViewController === incomingContent, file: file, line: line)
+        XCTAssertTrue(incomingContent.view.window === window, file: file, line: line)
         XCTAssertTrue(window.isVisible, file: file, line: line)
         XCTAssertNil(window.attachedSheet, file: file, line: line)
-        XCTAssertNil(incomingRoot.presentingViewController, file: file, line: line)
-        XCTAssertEqual(outgoingRoot.presentedViewControllers?.count ?? 0, 0, file: file, line: line)
-        // For the presentation, and as the root.
-        XCTAssertEqual(incomingRoot.presentationCallbackCount, 2, file: file, line: line)
+        XCTAssertNil(incomingContent.presentingViewController, file: file, line: line)
+        XCTAssertEqual(presentingViewController.presentedViewControllers?.count ?? 0, 0, file: file, line: line)
+        // For the presentation, and as the content of the window.
+        XCTAssertEqual(incomingContent.presentationCallbackCount, 2, file: file, line: line)
     }
 
     /// `NSViewController.transition(from:to:)` raises if either controller is not
