@@ -233,7 +233,8 @@ extension Transition where Target: UIApplication {
 ```
 
 - `context.window` 靠 `SceneCoordinator` 建立时在 scene 上留的弱引用查到。转场只拿得到作用的对象，而一个 scene 可以有多个窗口，`keyWindow` 可能是键盘或 app 自己的浮层窗口。
-- `openScene` 与 `activateScene` 在 iOS 17 起用 `activateSceneSession(for:errorHandler:)`，更早的系统用 `requestSceneSessionActivation(_:userActivity:options:errorHandler:)`。
+- `openScene` 与 `activateScene` 在 iOS 17 起用 `activateSceneSession(for:errorHandler:)`，更早的系统用 `requestSceneSessionActivation(_:userActivity:options:errorHandler:)`。旧系统不能指定 `role`，传 `.windowApplication` 以外的值时记警告并收尾，不打开窗口。
+- 三种 app 转场都不列 `presentables`：归谁管由 scene delegate 的 `addChild` 决定，被关闭的协调器也不能因为持有而留在树里。
 - `closeScene` 的参数是正在执行转场的协调器自己的子节点时，completion 之后它才离开父节点，顺序由断开通知决定；两者都不依赖对方。
 
 ### 协调器
@@ -345,7 +346,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - 同一个 scene 里另有浮层窗口是 key 时，`.show(_:)` 仍改协调器自己的窗口
    - 验收：先写「没激活时不被剪掉」的测试，用激活状态判断的写法跑出失败，再换成断开标记；`TestHost` → 退出码 0
    - 证据：
-3. **`AppCoordinator` 与打开、激活、关闭** —— 改动地图标步骤 3 的各行
+3. **`AppCoordinator` 与打开、激活、关闭（待验证）** —— 改动地图标步骤 3 的各行
    - 依赖：步骤 2
    - 行为：
      - `openScene` 之后新 scene 连接，它的 delegate 拿到传入的 `NSUserActivity`

@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 
+import UIKit
 import OSLog
 import SwiftCoordinator
 
@@ -32,6 +33,13 @@ package enum SceneRequest {
         request { error in
             logger.warning("Couldn't \(description, privacy: .public): \(String(describing: error), privacy: .public)")
             requestCompletion.fulfill()
+        }
+    }
+
+    /// Asks the system to close `windowScene` for good, together with its session.
+    static func close(_ windowScene: UIWindowScene, in application: UIApplication, completion: @escaping PresentationHandler) {
+        perform("close a scene", completion: completion) { errorHandler in
+            application.requestSceneSessionDestruction(windowScene.session, options: nil, errorHandler: errorHandler)
         }
     }
 }

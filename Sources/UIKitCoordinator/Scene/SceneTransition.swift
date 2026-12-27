@@ -117,9 +117,7 @@ extension Transition where Target: UIWindowScene {
     ///
     public static func close() -> Self {
         Self { context, completion in
-            SceneRequest.perform("close the scene", completion: completion) { errorHandler in
-                UIApplication.shared.requestSceneSessionDestruction(context.windowScene.session, options: nil, errorHandler: errorHandler)
-            }
+            SceneRequest.close(context.windowScene, in: .shared, completion: completion)
         }
     }
 }

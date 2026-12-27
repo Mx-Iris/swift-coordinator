@@ -1,0 +1,299 @@
+import UIKit
+import UIKitCoordinator
+import XCTest
+
+@MainActor
+final class AppCoordinatorHostedTests: HostedTestCase {
+    func testInitialRouteFinishesBeforeTheInitializerReturns() {
+        let appCoordinator = TestAppCoordinator(initialRoute: .nothing)
+
+        XCTAssertEqual(appCoordinator.completedRouteRecord, [.nothing])
+        XCTAssertEqual(appCoordinator.performedApplications, [ObjectIdentifier(UIApplication.shared)])
+    }
+
+    // MARK: Opening
+
+    func testOpenSceneHandsTheUserActivityToTheSceneDelegate() async throws {
+        let appCoordinator = TestAppCoordinator()
+        var receivedDocumentNames: [String] = []
+        var receivedActivityTypes: [String] = []
+        var completionCount = 0
+        var completionCountWhenConnecting: Int?
+
+        let sessionIdentifier = try await openScene(
+            requestedBy: {
+                appCoordinator.trigger(.openDocument(name: "Report"), with: .default) { completionCount += 1 }
+            },
+            connecting: { windowScene, connectionOptions in
+                completionCountWhenConnecting = completionCount
+                receivedActivityTypes = connectionOptions.userActivities.map { $0.activityType }
+                receivedDocumentNames = connectionOptions.userActivities.compactMap { $0.userInfo?[TestAppCoordinator.documentNameKey] as? String }
+                let sceneCoordinator = AppTestSceneCoordinator(windowScene: windowScene)
+                appCoordinator.addChild(sceneCoordinator)
+                return sceneCoordinator.window
+            }
+        )
+
+        XCTAssertEqual(receivedActivityTypes, [TestAppCoordinator.documentActivityType])
+        XCTAssertEqual(receivedDocumentNames, ["Report"])
+        XCTAssertEqual(connectedWindowScene(withSessionIdentifier: sessionIdentifier)?.session.role, .windowApplication)
+        try await waitUntil("opening completes") { completionCount > 0 }
+        XCTAssertEqual(completionCountWhenConnecting, 0)
+        XCTAssertEqual(appCoordinator.completedRouteRecord, [.openDocument(name: "Report")])
+        // Completing prunes, and the scene that was opened stays.
+        XCTAssertEqual(appCoordinator.children.count, 1)
+        _ = await becomesTrue(within: 0.5) { completionCount > 1 }
+        XCTAssertEqual(completionCount, 1)
+    }
+
+    // MARK: Activating
+
+    func testActivateSceneCompletesOnceAndLeavesAllScenesConnected() async throws {
+        let appCoordinator = TestAppCoordinator()
+        let firstSessionIdentifier = try await openScene(for: appCoordinator)
+        try await openScene(for: appCoordinator)
+        let connectedSessionIdentifiers = connectedSessionIdentifiers()
+        var completionCount = 0
+
+        appCoordinator.performTransition(.activateScene(try sceneCoordinator(withSessionIdentifier: firstSessionIdentifier, in: appCoordinator))) {
+            completionCount += 1
+        }
+
+        try await waitUntil("activating completes") { completionCount > 0 }
+        // Long enough for a scene that was opened or closed by mistake to connect or disconnect.
+        _ = await becomesTrue(within: 0.5) { completionCount > 1 }
+        XCTAssertEqual(completionCount, 1)
+        XCTAssertEqual(self.connectedSessionIdentifiers(), connectedSessionIdentifiers)
+        XCTAssertEqual(appCoordinator.children.count, 2)
+    }
+
+    // MARK: Closing
+
+    func testCloseSceneClosesOnlyTheGivenScene() async throws {
+        let appCoordinator = TestAppCoordinator()
+        let remainingSessionIdentifier = try await openScene(for: appCoordinator)
+        let closedSessionIdentifier = try await openScene(for: appCoordinator)
+        // Only the parent retains it, as in an application.
+        weak let closedCoordinator = try sceneCoordinator(withSessionIdentifier: closedSessionIdentifier, in: appCoordinator)
+        XCTAssertEqual(appCoordinator.children.count, 2)
+        var completionCount = 0
+
+        if let closedCoordinator {
+            appCoordinator.performTransition(.closeScene(closedCoordinator)) { completionCount += 1 }
+        }
+
+        try await waitUntil("closing completes") { completionCount > 0 }
+        try await waitUntil("the scene is gone") { connectedWindowScene(withSessionIdentifier: closedSessionIdentifier) == nil }
+        try await waitUntil("its coordinator leaves the application's") { appCoordinator.children.count == 1 }
+        try await waitUntil("its coordinator is released") { closedCoordinator == nil }
+        XCTAssertNotNil(connectedWindowScene(withSessionIdentifier: remainingSessionIdentifier))
+        XCTAssertNoThrow(try sceneCoordinator(withSessionIdentifier: remainingSessionIdentifier, in: appCoordinator))
+        _ = await becomesTrue(within: 0.5) { completionCount > 1 }
+        XCTAssertEqual(completionCount, 1)
+    }
+
+    func testClosingASceneThatHasDisconnectedCompletesOnce() async throws {
+        let appCoordinator = TestAppCoordinator()
+        let sessionIdentifier = try await openScene(for: appCoordinator)
+        let closedCoordinator = try sceneCoordinator(withSessionIdentifier: sessionIdentifier, in: appCoordinator)
+        await closeScene(withSessionIdentifier: sessionIdentifier)
+        try await waitUntil("the coordinator leaves its parent") { appCoordinator.children.isEmpty }
+        let connectedSessionIdentifiers = connectedSessionIdentifiers()
+        var completionCount = 0
+        var nextStepCount = 0
+
+        appCoordinator.performTransition(.multiple(.closeScene(closedCoordinator), .perform { nextStepCount += 1 })) { completionCount += 1 }
+
+        try await waitUntil("closing completes") { completionCount > 0 }
+        _ = await becomesTrue(within: 0.5) { completionCount > 1 }
+        XCTAssertEqual(completionCount, 1)
+        XCTAssertEqual(nextStepCount, 1)
+        XCTAssertTrue(appCoordinator.children.isEmpty)
+        XCTAssertEqual(self.connectedSessionIdentifiers(), connectedSessionIdentifiers)
+    }
+
+    // MARK: Refused requests
+
+    ///
+    /// On a device without support for several windows the system refuses every request before the
+    /// call returns. A Mac does not, so the application stands in for one that does. It also tells
+    /// which scene each request was for.
+    ///
+    func testRefusedRequestsCompleteAndTheNextStepRuns() async throws {
+        let appCoordinator = TestAppCoordinator()
+        // Not a child of the application's coordinator, so that adopting it would be noticed.
+        var openedCoordinator: AppTestSceneCoordinator?
+        let sessionIdentifier = try await openScene { windowScene in
+            let createdCoordinator = AppTestSceneCoordinator(windowScene: windowScene)
+            openedCoordinator = createdCoordinator
+            return createdCoordinator.window
+        }
+        let sceneCoordinator = try XCTUnwrap(openedCoordinator)
+        var events: [String] = []
+
+        let requests = try recordingRefusedRequests {
+            appCoordinator.performTransition(
+                .multiple(
+                    .openScene(userActivity: NSUserActivity(activityType: TestAppCoordinator.documentActivityType)),
+                    .perform { events.append("after opening") },
+                    .activateScene(sceneCoordinator),
+                    .perform { events.append("after activating") },
+                    .closeScene(sceneCoordinator),
+                    .perform { events.append("after closing") }
+                )
+            ) {
+                events.append("completion")
+            }
+            XCTAssertEqual(events, ["after opening", "after activating", "after closing", "completion"])
+        }
+
+        XCTAssertEqual(requests, [
+            .activation(sessionIdentifier: nil, activityType: TestAppCoordinator.documentActivityType),
+            .activation(sessionIdentifier: sessionIdentifier, activityType: nil),
+            .destruction(sessionIdentifier: sessionIdentifier),
+        ])
+        XCTAssertNotNil(connectedWindowScene(withSessionIdentifier: sessionIdentifier))
+        // Which parent it gets stays up to the scene delegate.
+        XCTAssertNil(sceneCoordinator.parent)
+        XCTAssertTrue(appCoordinator.children.isEmpty)
+        _ = await becomesTrue(within: 0.5) { events.count > 4 }
+        XCTAssertEqual(events.count, 4)
+    }
+
+    // MARK: Helpers
+
+    /// Opens a scene without the library, whose coordinator only `appCoordinator` retains.
+    @discardableResult
+    private func openScene(
+        for appCoordinator: TestAppCoordinator,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws -> String {
+        try await openScene(file: file, line: line) { windowScene in
+            let sceneCoordinator = AppTestSceneCoordinator(windowScene: windowScene)
+            appCoordinator.addChild(sceneCoordinator)
+            return sceneCoordinator.window
+        }
+    }
+
+    private func sceneCoordinator(
+        withSessionIdentifier sessionIdentifier: String,
+        in appCoordinator: TestAppCoordinator,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws -> AppTestSceneCoordinator {
+        try XCTUnwrap(
+            appCoordinator.children
+                .compactMap { $0 as? AppTestSceneCoordinator }
+                .first { $0.rootWindowScene.session.persistentIdentifier == sessionIdentifier },
+            file: file,
+            line: line
+        )
+    }
+
+    private func connectedSessionIdentifiers() -> Set<String> {
+        Set(UIApplication.shared.connectedScenes.map { $0.session.persistentIdentifier })
+    }
+
+    /// Runs `body` while the application refuses every request for a scene, and returns the requests
+    /// it got. `body` is synchronous, so nothing else asks for a scene in the meantime.
+    private func recordingRefusedRequests(during body: () -> Void) throws -> [SceneSessionRequest] {
+        let application = UIApplication.shared
+        let originalClass: AnyClass = try XCTUnwrap(object_getClass(application))
+        // Anything else would lose the overrides of its own class.
+        try XCTSkipUnless(originalClass == UIApplication.self, "The application is a \(originalClass).")
+        RefusingApplication.requests = []
+        object_setClass(application, RefusingApplication.self)
+        defer { object_setClass(application, originalClass) }
+        body()
+        return RefusingApplication.requests
+    }
+}
+
+/// What the system was asked to do with the session of a scene. `nil` stands for a new one.
+private enum SceneSessionRequest: Equatable {
+    case activation(sessionIdentifier: String?, activityType: String?)
+    case destruction(sessionIdentifier: String)
+}
+
+/// Takes the place of the shared application's class for a moment, so it must not have stored
+/// instance properties.
+private final class RefusingApplication: UIApplication {
+    static var requests: [SceneSessionRequest] = []
+
+    // The Objective-C method behind the Swift one, which cannot be overridden.
+    @available(iOS 17, *)
+    override func __activateSceneSession(for request: __UISceneSessionActivationRequest, errorHandler: ((any Error) -> Void)? = nil) {
+        Self.requests.append(.activation(sessionIdentifier: request.session?.persistentIdentifier, activityType: request.userActivity?.activityType))
+        errorHandler?(RefusedRequestError())
+    }
+
+    override func requestSceneSessionActivation(
+        _ sceneSession: UISceneSession?,
+        userActivity: NSUserActivity?,
+        options: UIScene.ActivationRequestOptions?,
+        errorHandler: ((any Error) -> Void)? = nil
+    ) {
+        Self.requests.append(.activation(sessionIdentifier: sceneSession?.persistentIdentifier, activityType: userActivity?.activityType))
+        errorHandler?(RefusedRequestError())
+    }
+
+    override func requestSceneSessionDestruction(
+        _ sceneSession: UISceneSession,
+        options: UISceneDestructionRequestOptions?,
+        errorHandler: ((any Error) -> Void)? = nil
+    ) {
+        Self.requests.append(.destruction(sessionIdentifier: sceneSession.persistentIdentifier))
+        errorHandler?(RefusedRequestError())
+    }
+}
+
+private struct RefusedRequestError: Error {}
+
+private enum AppTestRoute: Routable, Equatable {
+    case nothing
+    case openDocument(name: String)
+}
+
+/// An application coordinator that records its finished routes, and what it performs them on.
+@MainActor
+private final class TestAppCoordinator: AppCoordinator<AppTestRoute> {
+    static let documentActivityType = "com.mxiris.swift-coordinator.TestHost.document"
+    static let documentNameKey = "documentName"
+
+    private(set) var completedRouteRecord: [AppTestRoute] = []
+    private(set) var performedApplications: [ObjectIdentifier] = []
+
+    override func prepareTransition(for route: AppTestRoute) -> AppTransition {
+        switch route {
+        case .nothing:
+            return AppTransition { context, completion in
+                self.performedApplications.append(ObjectIdentifier(context.application))
+                completion()
+            }
+        case .openDocument(let name):
+            let userActivity = NSUserActivity(activityType: Self.documentActivityType)
+            userActivity.userInfo = [Self.documentNameKey: name]
+            return .openScene(userActivity: userActivity)
+        }
+    }
+
+    override func completeTransition(for route: AppTestRoute) {
+        completedRouteRecord.append(route)
+    }
+}
+
+/// A scene coordinator with an empty view controller as its content.
+@MainActor
+private final class AppTestSceneCoordinator: SceneCoordinator<HostedTestRoute, SceneTransition> {
+    init(windowScene: UIWindowScene) {
+        super.init(windowScene: windowScene, initialTransition: .show(UIViewController()))
+    }
+
+    override func prepareTransition(for route: HostedTestRoute) -> SceneTransition {
+        switch route {
+        case .close:
+            .close()
+        }
+    }
+}
