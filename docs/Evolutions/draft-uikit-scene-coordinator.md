@@ -124,7 +124,8 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 | `Sources/UIKitCoordinator/Scene/SceneTransition.swift` | 新增 | `show`、`present` 一族、`close` | 同上 | 2 |
 | `Sources/CoordinatorSupport/{WindowContent,CoordinatorNode}.swift` | 新增、改 | 转场标明谁成为窗口内容，执行它的 scene 协调器把它连子树移过来 | 接管窗口的流程不能跟着旧内容被剪掉 | 2 |
 | `Sources/AppKitCoordinator/{Coordinators/SceneCoordinator,Transitions/Transition+Window}.swift` 等 | 改 | `.show(_:)` 用同一套机制 | 0.1.0 就有的同一个问题 | 2 |
-| `Sources/UIKitCoordinator/Scene/SceneRequest.swift` | 新增 | 打开、激活、关闭请求的收尾 | 三种请求共用 | 2 |
+| `Sources/UIKitCoordinator/Scene/SceneRequest.swift` | 新增 | 打开、激活、关闭请求的收尾，含 10 秒兜底 | 三种请求共用 | 2 |
+| `Sources/UIKitCoordinator/Utils/FallbackCompletion.swift` | 改 | 新增 `expire(after:handler:)`，只持弱引用 | 兜底用 | 2 |
 | `Sources/UIKitCoordinator/Protocols/ViewPresentable.swift`、`Utils/ReplacedPresentation.swift` | 改、新增 | `setRoot(for:)` 多一个带 completion 的内部版本；等旧呈现真正结束 | `.show(_:)` 要等旧内容关完 | 2 |
 | `Sources/UIKitCoordinator/Scene/UIWindowScene+CoordinatorWindow.swift` | 新增 | 从 scene 找到协调器的窗口 | 转场只拿得到 scene | 2 |
 | `Sources/UIKitCoordinator/Coordinators/AppCoordinator.swift` | 新增 | 见详细设计 | 管多个 scene | 3 |
@@ -363,6 +364,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - `activateScene`、`closeScene` 作用在指定的 scene 上，别的不受影响
      - 不支持多窗口的设备上，三者都记警告，`.multiple` 的下一步照常执行
      - 关闭一个已经断开的 scene 照常收尾
+     - 系统既不报错也不释放处理闭包时，10 秒后记警告并恰好收尾一次
    - 验收：`TestHost`（Catalyst，多窗口）→ 退出码 0；最小 app 在 iPhone 模拟器（26.5、27.2）上触发三条路由 → 每条的 completion 都到、app 没退出；在 iPad 模拟器上打开、激活、关闭前台的那个各一次 → 新窗口出现，关闭后 `AppCoordinator` 的子节点减一
    - 证据：
 4. **Rx 入口与文档（待验证）** —— 改动地图标步骤 4 的各行
@@ -412,3 +414,4 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 | 2026-12-27 | 等旧呈现时看状态，不等回调 | 自审查出旧内容正在播关闭动画时 `.show` 提前结束；UIKit 对第二次关闭可能立刻调用 completion，所以改为看呈现是否还在，每种等待都有上限 |
 | 2026-12-27 | 窗口内容归 scene 协调器管 | 自审查出：弹出的流程接管窗口后，协调器随旧内容被释放，界面还在、按钮没反应。否了「剪枝时把还在屏上的子节点交给祖父」：会把不显示界面的辅助协调器也留下来 |
 | 2026-12-27 | 请求加 10 秒兜底 | 释放闭包只在新系统上实测过，库支持到 iOS 15；兜底只持弱引用，不影响正常收尾 |
+| 2026-12-27 | 自审三轮结束 | 查出并修好 1 条严重、9 条一般；最后一批修复（新内容正弹出别的界面时不重设窗口的根）没有再复审，只有测试把关 |

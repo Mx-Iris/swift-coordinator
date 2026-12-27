@@ -96,10 +96,7 @@ extension ViewPresentable {
                 removePreviousRootView()
                 Task {
                     await newRootPresentation.waitUntilWindowIsReleased()
-                    if window.rootViewController === newRoot, newRoot.viewIfLoaded?.window !== window {
-                        window.rootViewController = nil
-                        window.rootViewController = newRoot
-                    }
+                    window.putBackView(ofRoot: newRoot)
                     endStep()
                 }
             }
@@ -131,6 +128,52 @@ extension UIViewController: ViewPresentable {
 /// UIWindow participates only as a lifecycle context, e.g. the `from` parameter
 /// of `presented(from:)` in `setRoot(for:)`.
 extension UIWindow: Presentable {}
+
+extension UIWindow {
+    /// The time between two looks at whether the root still presents, in seconds.
+    private static let presentationLookInterval: TimeInterval = 0.1
+
+    /// How often to look, about ten minutes: until the user has closed what the root presents.
+    private static let maximumPresentationLookCount = 6000
+
+    ///
+    /// Sets `content` as the root again when it is the root, but its view is not in this window.
+    ///
+    /// Not while `content` presents something, which that would dismiss. A full-screen
+    /// presentation takes the view out of the window itself, and puts it back when it ends. Any
+    /// other one leaves the view where it is, so it can still be missing then. So this looks again
+    /// after the presentation, without keeping the window or `content` alive, and gives up when
+    /// that takes too long.
+    ///
+    fileprivate func putBackView(ofRoot content: UIViewController) {
+        guard isMissingView(ofRoot: content) else { return }
+        guard content.presentedViewController != nil else {
+            setRootAgain(content)
+            return
+        }
+        Task { [weak self, weak content] in
+            for _ in 0..<Self.maximumPresentationLookCount {
+                try? await Task.sleep(nanoseconds: UInt64(Self.presentationLookInterval * 1_000_000_000))
+                guard let self, let content, self.rootViewController === content else { return }
+                guard content.presentedViewController == nil else { continue }
+                if self.isMissingView(ofRoot: content) {
+                    self.setRootAgain(content)
+                }
+                return
+            }
+        }
+    }
+
+    private func isMissingView(ofRoot content: UIViewController) -> Bool {
+        rootViewController === content && content.viewIfLoaded?.window !== self
+    }
+
+    /// Setting the same root changes nothing, so it has to be another one in between.
+    private func setRootAgain(_ content: UIViewController) {
+        rootViewController = nil
+        rootViewController = content
+    }
+}
 
 extension UIViewController {
     /// Whether the view controller is presented, presenting, a child, or in a window.

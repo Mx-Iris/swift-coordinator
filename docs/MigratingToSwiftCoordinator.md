@@ -163,7 +163,7 @@ case .openArticle(let identifier):
   - whatever `prepareTransition(for:)` uses must be set up before `super.init`;
   - `completeTransition(for:)` is called for it, which XCoordinator did not do.
 - **Children are added before a transition, not after it**, and are not removed while it runs. In `prepareTransition(for:)` they are not children yet; in the transition's closure they are.
-- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. A transition leaves a coordinator that has a parent already where it is. Only a `SceneCoordinator` takes one over, with `.show(_:)`, because what becomes the content of its window belongs to it.
+- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. A transition leaves a coordinator that has a parent already where it is. Only a `SceneCoordinator` takes one over, with `.show(_:)`, because what becomes the content of its window belongs to it. When the scene disconnects, that coordinator leaves the tree together with the scene coordinator, and its own children are removed. To keep it for another window, retain it yourself, and add it and its children again with `addChild(_:)` after that.
 - **A transition completes even when UIKit refuses to present.** XCoordinator never called the completion then, and the rest of a `.multiple` chain did not run. Now a warning is logged and the chain goes on. `presented(from:)` is not called.
 - **`presented(from:)` is called again after a push and a present**, as in XCoordinator 2.x. It arrives before the transition's completion. If you worked around the missing call, remove the workaround.
 - **View controllers have to ask for `presented(from:)`.** Declare `PresentationObserving` on the view controller. Coordinators keep overriding the method.
@@ -193,6 +193,8 @@ No names change on AppKit. On UIKit, a transition can now be performed on a wind
 ### What behaves differently
 
 - **On AppKit, a `SceneCoordinator` takes over the coordinator that `.show(_:)` makes the content of its window,** also from another parent, and together with its own children. Before, a coordinator that the previous content had presented stayed with the coordinator of that content. It was removed along with it, and released unless something else retained it, while its content was on screen. The new `SceneCoordinator` on UIKit does the same. No other transition moves a coordinator that has a parent.
+
+  So when the window closes, that coordinator leaves the tree together with the scene coordinator, and its own children are removed. To keep it for another window, retain it yourself, and once the window has closed, add it to a coordinator again with `addChild(_:)`, and its children to it.
 
 ## `Transition<…>` inside a coordinator
 
