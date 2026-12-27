@@ -14,7 +14,7 @@ It is the successor of [CocoaCoordinator](https://github.com/Mx-Iris/CocoaCoordi
 Minor releases before 1.0 can contain breaking changes, so stay on one:
 
 ```swift
-.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.2.0"))
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.3.0"))
 ```
 
 To use a version that is not released yet, depend on `branch: "main"` instead.
@@ -46,7 +46,7 @@ enum LibraryRoute: Routable {
     case closeSettings
 }
 
-final class LibraryCoordinator: SceneCoordinator<LibraryRoute, BasicSceneTransition> {
+final class LibraryCoordinator: SceneCoordinator<LibraryRoute, SceneTransition> {
     init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
@@ -57,7 +57,7 @@ final class LibraryCoordinator: SceneCoordinator<LibraryRoute, BasicSceneTransit
         super.init(windowController: NSWindowController(window: window), initialRoute: .list)
     }
 
-    override func prepareTransition(for route: LibraryRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: LibraryRoute) -> SceneTransition {
         switch route {
         case .list:
             let listViewController = LibraryViewController()
@@ -305,6 +305,7 @@ These are available on both platforms:
 | `.embed(_:in:)` | Embeds a view controller in a view or in another view controller |
 | `.multiple(_:)` | Performs transitions one after another, each once the previous one has completed |
 | `.perform { }` | Runs code between two steps of `.multiple` |
+| `.perform(_:on:)` | Performs a transition on another object than the coordinator's, such as a container inside its window |
 | `.route(_:on:)`, `.trigger(_:on:)` | Hands over to another coordinator, or to any router |
 | `.none()` | Does nothing |
 
@@ -322,9 +323,19 @@ extension Transition where Target: UINavigationController {
 }
 ```
 
-On UIKit, `Target` is the type of what the coordinator works on: a view controller, a window scene (`context.windowScene` and `context.window`) or the application (`context.application`).
+`Target` is the type of what the coordinator works on, and `context.target` is that object. The context has a name for it by type, too:
 
-On AppKit the closure is the same, `presentables:` has no default value, and the context also has a `windowController`. Both controllers are optional there. `context.viewController` falls back to the window controller's content view controller when it is read, so a later step of `.multiple` sees what an earlier one installed.
+| Coordinator | `Target` on AppKit | `Target` on UIKit |
+|---|---|---|
+| `ViewCoordinator` | A view controller, `context.viewController` | A view controller, `context.viewController` |
+| `SceneCoordinator` | A window controller, `context.windowController` | A window scene, `context.windowScene` and `context.window` |
+| `AppCoordinator` | The application, `context.application` | The application, `context.application` |
+
+A transition for a split view controller, for example, exists only where that is the target. From the coordinator of the window around it, name it. The compiler takes the type from there:
+
+```swift
+.perform(.collapseItem(at: 0), on: splitViewController)
+```
 
 A custom transition that shows something passes it as `presentables:` and calls `presentable.notifyPresented(from:)` once it is shown.
 
@@ -368,6 +379,8 @@ It is called before the transition's completion. On UIKit, a view controller tha
 
 Coordinators are part of the responder chain, so a menu or toolbar item can target an action a coordinator implements. By default such an item is enabled whenever the coordinator responds to its action; override `validateUserInterfaceItem(_:)` to decide per item.
 
+In a `SceneCoordinator`, `present` and `dismiss` start at the content view controller the window has when the transition is performed, so a step of `.multiple` can present from what the step before it has shown. `embed` needs a coordinator that works on a view controller, or `.perform(_:on:)`.
+
 Besides the shared transitions there are transitions for windows (`show`, `close`, `center`, `cascade(from:)`, `addTabbedWindow`, …), split view controllers (`set(sidebar:content:inspector:)`, `toggleSidebar`, `collapseItem(at:)`, …), tab view controllers (`set`, `selectItem(at:)`, `insert(_:at:)`, …) and popovers. `.transition(to:in:options:)` replaces embedded content with an animation.
 
 `present` takes a mode: `.sheet`, `.modalWindow`, `.popover(relativeTo:of:preferredEdge:)` or `.animator(_:)`.
@@ -395,7 +408,7 @@ The `alert` overloads also take an `NSSavePanel` or `NSOpenPanel`. `.present(…
 The windows of `SceneCoordinator`s can come back after a relaunch, content included, through AppKit's window restoration. This is behind the `StateRestoration` package trait, which is off by default and adds a dependency on [FrameworkToolbox](https://github.com/Mx-Iris/FrameworkToolbox):
 
 ```swift
-.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.2.0"), traits: ["StateRestoration"])
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.3.0"), traits: ["StateRestoration"])
 ```
 
 Give the scene a `restorationIdentifier`, make its route `Codable`, and tell it which route rebuilds its current content. That is the route that leads to the current state, not necessarily the last one triggered:
@@ -406,10 +419,10 @@ enum DocumentRoute: Routable, Codable {
     case detail(itemIdentifier: UUID)
 }
 
-final class DocumentSceneCoordinator: SceneCoordinator<DocumentRoute, BasicSceneTransition> {
+final class DocumentSceneCoordinator: SceneCoordinator<DocumentRoute, SceneTransition> {
     private var selectedItemIdentifier: UUID?
 
-    override func prepareTransition(for route: DocumentRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: DocumentRoute) -> SceneTransition {
         switch route {
         case .list:
             selectedItemIdentifier = nil

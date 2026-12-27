@@ -1,8 +1,10 @@
 import AppKit
 import AppKitCoordinator
 
+typealias BookTransition = Transition<BookViewController>
+
 /// One book, next to the list of the library or alone in a window.
-final class BookCoordinator: ViewCoordinator<BookRoute, ViewTransition<BookViewController>> {
+final class BookCoordinator: ViewCoordinator<BookRoute, BookTransition> {
     private let book: Book
     private weak var appRouter: (any Router<AppRoute>)?
     private weak var sceneRouter: (any Router<SceneRoute>)?
@@ -16,7 +18,7 @@ final class BookCoordinator: ViewCoordinator<BookRoute, ViewTransition<BookViewC
         bookViewController.viewModel = BookViewModel(book: book, isInOwnWindow: isInOwnWindow, router: self)
     }
 
-    override func prepareTransition(for route: BookRoute) -> ViewTransition<BookViewController> {
+    override func prepareTransition(for route: BookRoute) -> BookTransition {
         switch route {
         case .facts:
             guard let viewModel = rootViewController.viewModel else { return .none() }

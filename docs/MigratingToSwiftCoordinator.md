@@ -5,13 +5,16 @@ swift-coordinator 0.1.0 replaces two libraries:
 - **CocoaCoordinator** (AppKit). The architecture is the same. The deprecated API is gone, and the modules have new names. See [From CocoaCoordinator](#from-cocoacoordinator).
 - **XCoordinator** (UIKit). The code is adapted from the unreleased 3.0 of XCoordinator and uses the vocabulary of the AppKit side, so more names have changed, and some behavior. See [From XCoordinator](#from-xcoordinator).
 
-Code that already uses swift-coordinator 0.1.0 needs no change on AppKit, where one thing [behaves differently](#from-swift-coordinator-010). On UIKit, coordinators and routes stay as they are, but extensions of `Transition` and generic code may need a constraint. See [From swift-coordinator 0.1.0](#from-swift-coordinator-010).
+Code that already uses an earlier version of swift-coordinator has less to change:
+
+- On AppKit, the types of transitions, and extensions of `Transition`. See [From swift-coordinator 0.2.0](#from-swift-coordinator-020).
+- On UIKit, code written for 0.1.0 may need a constraint in extensions of `Transition` and in generic code. Coordinators and routes stay as they are. See [From swift-coordinator 0.1.0](#from-swift-coordinator-010), also for one thing that behaves differently on AppKit since then.
 
 The library needs macOS 12, iOS 15, tvOS 15, Mac Catalyst 15 or visionOS 1, and Swift 6.4 (Xcode 27).
 
 ## From CocoaCoordinator
 
-Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everything deprecated there does not exist here, and the warnings name the replacements. After that, only the first six rows of the table are left to do. CocoaCoordinator has no warnings for those.
+Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everything deprecated there does not exist here, and the warnings name the replacements. After that, only the first seven rows of the table are left to do. CocoaCoordinator has no warnings for those.
 
 | CocoaCoordinator | swift-coordinator |
 |---|---|
@@ -21,6 +24,7 @@ Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everyt
 | `parent` and `children` as `any Coordinating` | `CoordinatorNode` |
 | `ReactiveCoordinator<Route, Transition>` and its `base` | `ReactiveCoordinator<Route>`. `base` is not public any more; keep the coordinator itself |
 | `TransitionContext`, `ContextPresentationHandler` | No replacement. Use `PresentationHandler` |
+| `Transition<Void, MyViewController>`, `Transition<MyWindowController, MyViewController>`, `ViewTransition`, `BasicSceneTransition` | One parameter, `Transition<MyViewController>` or `Transition<MyWindowController>`. See [From swift-coordinator 0.2.0](#from-swift-coordinator-020) for this and for what follows from it |
 | `contextTrigger(_:with:completion:)` | `trigger(_:with:completion:)` |
 | A router that implements `contextTrigger` | Implement `trigger(_:with:completion:)`. Its completion takes no argument |
 | `mode: .asSheet`, `.asModalWindow` | `mode: .sheet`, `.modalWindow` |
@@ -176,9 +180,40 @@ case .openArticle(let identifier):
 - **An animation needs a transition.** Pushing a view controller on the navigation controller yourself uses UIKit's animation, even if you set a `ViewControllerAnimation` as its `transitioningDelegate`. Popping it uses the dismissal animation in any case. Keeping the delegate ready for such a push would disable UIKit's gestures for swiping back.
 - **The velocity needed to swipe back** depends on the width of the navigation controller's view, not on the width of the screen.
 
+## From swift-coordinator 0.2.0
+
+On UIKit nothing changes. On AppKit, `Transition` has one generic parameter instead of two, as on UIKit: `Target`, the type of what the transition is performed on. That is the view controller of a `ViewCoordinator`, the window controller of a `SceneCoordinator`, or the application.
+
+| 0.2.0 | Now |
+|---|---|
+| `Transition<Void, MyViewController>`, `ViewTransition<MyViewController>` | `Transition<MyViewController>` |
+| `Transition<MyWindowController, MyViewController>`, `SceneTransition<MyWindowController, MyViewController>` | `Transition<MyWindowController>` |
+| `BasicSceneTransition` | `SceneTransition` |
+| `AppTransition` | Unchanged. It stands for `Transition<NSApplication>` now |
+| `extension Transition where ViewController: …`, `extension Transition where WindowController: …` | `extension Transition where Target: …` |
+| `guard let viewController = context.viewController else { … }` | `context.viewController`. It is not optional any more, and neither is `context.windowController` |
+| `context.viewController` in a transition for a window | `context.windowController.contentViewController` |
+| `transition.perform(on: nil, in: viewController, with:completion:)` | `transition.perform(on: viewController, with:completion:)` |
+| `.perform(transition, on: windowController, in: viewController)` | `.perform(transition, on: windowController)` or `.perform(transition, on: viewController)`, whichever the transition is for |
+| A subclass of `Coordinator<MyRoute, AppTransition>` | A subclass of `AppCoordinator<MyRoute>`, or a type that conforms to `Router` when it only hands routes on. `Coordinator` itself can no longer be subclassed outside the library |
+
+### Containers inside a window
+
+The coordinator of a window could perform the transitions of a split or tab view controller on the window itself, because the second parameter named the type of its content. Now it says which view controller it means:
+
+```swift
+// 0.2.0
+.set(sidebar: sidebarCoordinator, content: editorCoordinator, inspector: inspectorCoordinator)
+
+// Now
+.perform(.set(sidebar: sidebarCoordinator, content: editorCoordinator, inspector: inspectorCoordinator), on: splitViewController)
+```
+
+`present`, `presentOnRoot`, `dismiss` and `dismissToRoot` need no such change. They work on any content, and still start at what the window shows when they are performed.
+
 ## From swift-coordinator 0.1.0
 
-No names change on AppKit. On UIKit, a transition can now be performed on a window scene or the application too, not only on a view controller. So the generic parameter of `Transition`, and the associated type of `TransitionProtocol`, are called `Target` instead of `ViewController`. `context.viewController` stays.
+On UIKit, a transition can now be performed on a window scene or the application too, not only on a view controller. So the generic parameter of `Transition`, and the associated type of `TransitionProtocol`, are called `Target` instead of `ViewController`. `context.viewController` stays.
 
 | 0.1.0 | Now |
 |---|---|
@@ -219,4 +254,4 @@ final class MapCoordinator: ViewCoordinator<MapRoute, MapTransition> {
 }
 ```
 
-The library has typealiases for the common cases: `BasicViewTransition` on both platforms, `ViewTransition`, `SceneTransition`, `BasicSceneTransition` and `AppTransition` on AppKit, and `NavigationTransition`, `SplitTransition`, `TabBarTransition`, `PageTransition`, `SceneTransition` and `AppTransition` on UIKit.
+The library has typealiases for the common cases: `BasicViewTransition`, `SplitTransition`, `SceneTransition` and `AppTransition` on both platforms, `TabTransition` on AppKit, and `NavigationTransition`, `TabBarTransition` and `PageTransition` on UIKit.

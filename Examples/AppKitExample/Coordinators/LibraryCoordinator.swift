@@ -2,7 +2,7 @@ import AppKit
 import AppKitCoordinator
 
 /// The library: a list in the sidebar, and the selected book next to it.
-final class LibraryCoordinator: ViewCoordinator<LibraryRoute, ViewTransition<NSSplitViewController>> {
+final class LibraryCoordinator: ViewCoordinator<LibraryRoute, SplitTransition> {
     private let session: Session
     private weak var appRouter: (any Router<AppRoute>)?
     private weak var bookListViewController: BookListViewController?
@@ -14,7 +14,7 @@ final class LibraryCoordinator: ViewCoordinator<LibraryRoute, ViewTransition<NSS
         super.init(rootViewController: NSSplitViewController(), initialRoute: .list)
     }
 
-    override func prepareTransition(for route: LibraryRoute) -> ViewTransition<NSSplitViewController> {
+    override func prepareTransition(for route: LibraryRoute) -> SplitTransition {
         switch route {
         case .list:
             let bookListViewController = BookListViewController(viewModel: BookListViewModel(session: session, router: self))

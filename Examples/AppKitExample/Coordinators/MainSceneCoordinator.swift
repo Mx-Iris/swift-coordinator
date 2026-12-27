@@ -2,7 +2,7 @@ import AppKit
 import AppKitCoordinator
 
 /// Decides what one window shows.
-final class MainSceneCoordinator: SceneCoordinator<SceneRoute, BasicSceneTransition> {
+final class MainSceneCoordinator: SceneCoordinator<SceneRoute, SceneTransition> {
     private static var nextWindowTopLeftPoint = NSPoint.zero
 
     private let session: Session
@@ -25,7 +25,7 @@ final class MainSceneCoordinator: SceneCoordinator<SceneRoute, BasicSceneTransit
         super.init(windowController: NSWindowController(window: window), initialRoute: initialRoute)
     }
 
-    override func prepareTransition(for route: SceneRoute) -> BasicSceneTransition {
+    override func prepareTransition(for route: SceneRoute) -> SceneTransition {
         switch route {
         case .welcome:
             let welcomeViewController = WelcomeViewController(viewModel: SignInViewModel(appRouter: appRouter, sceneRouter: self))
@@ -45,7 +45,7 @@ final class MainSceneCoordinator: SceneCoordinator<SceneRoute, BasicSceneTransit
         }
     }
 
-    private func show(_ presentable: any ViewPresentable, title: String, toolbar: NSToolbar? = nil) -> BasicSceneTransition {
+    private func show(_ presentable: any ViewPresentable, title: String, toolbar: NSToolbar? = nil) -> SceneTransition {
         let window = rootWindowController.window
         // A window takes on the size of the content it gets. This one keeps its own.
         if let contentSize = window?.contentView?.frame.size {
