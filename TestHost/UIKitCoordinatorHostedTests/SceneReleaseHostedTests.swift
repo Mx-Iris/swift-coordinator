@@ -13,7 +13,7 @@ final class SceneReleaseHostedTests: HostedTestCase {
     ///
     func testCoordinatorRetainedByTheSceneDelegateIsReleasedWithTheScene() async throws {
         let releaseRecord = ReleaseRecord()
-        let sessionIdentifier = try await openScene { windowScene in
+        let sessionIdentifier = try await openScene(waitsUntilOpened: false) { windowScene in
             let contentCoordinator = RecordingViewCoordinator()
             let sceneCoordinator = SingleWindowSceneCoordinator(windowScene: windowScene, initialTransition: .show(contentCoordinator))
             let sceneDelegate = windowScene.delegate as? SceneDelegate

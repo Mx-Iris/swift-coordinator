@@ -135,8 +135,15 @@ class HostedTestCase: XCTestCase {
     /// Returns the identifier of the scene's session instead of the scene, because a reference to
     /// the scene could keep its windows alive.
     ///
+    /// - Parameter waitsUntilOpened:
+    ///     `false` returns as soon as the scene is attached. For a test that expects the window to be
+    ///     released: on Mac Catalyst, `NSApplication` retains the event it has handled last, and that
+    ///     its window. In an application the next event replaces it, but none is handled while a test
+    ///     runs. So the scene has to close before its window gets one.
+    ///
     @discardableResult
     @nonobjc func openScene(
+        waitsUntilOpened: Bool = true,
         file: StaticString = #filePath,
         line: UInt = #line,
         connecting connectionHandler: @escaping @MainActor (UIWindowScene) -> UIWindow?
@@ -157,7 +164,7 @@ class HostedTestCase: XCTestCase {
                     }
                 }
             },
-            isRequestFinished: { requestError != nil || errorHandlerContent == nil },
+            isRequestFinished: { !waitsUntilOpened || requestError != nil || errorHandlerContent == nil },
             requestError: { requestError },
             connecting: { windowScene, _ in connectionHandler(windowScene) },
             file: file,
