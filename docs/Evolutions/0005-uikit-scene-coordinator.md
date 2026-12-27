@@ -386,11 +386,11 @@ C1. **检查点：全平台（完成）** —— 依赖：步骤 4
    - 验收：与 0.1.0 相同的七项：macOS 两种 trait 配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告；RV 的 iOS scheme 指向本分支编译 → 退出码 0
    - 证据：macOS 两种配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 七项 → 退出码全为 0，自有代码 0 警告，条数见「实测结果」；RV 的 iOS scheme 指向本分支 → 退出码 0，只多一条弃用警告（`927f447`，`Sources` 与最终代码相同）
 
-5. **发布 0.2.0** —— 无代码改动，README 的依赖版本已改成 0.2.0
+5. **发布 0.2.0（完成）** —— 无代码改动，README 的依赖版本已改成 0.2.0
    - 依赖：C1，用户确认发布说明
    - 行为：RV 能按版本拉取
    - 验收：空目录新建一个依赖 `from: "0.2.0"` 的包，声明一个 `SceneCoordinator` 子类并编译 → 退出码 0
-   - 证据：
+   - 证据：空目录的新包按 `from: "0.2.0"` 解析到 0.2.0，`SceneCoordinator`、`AppCoordinator` 子类与 scene delegate 以 iOS 模拟器为目标编译 → 退出码 0
 
 ## 实测结果
 
