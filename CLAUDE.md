@@ -110,7 +110,7 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 
 ### AppKit
 
-- **`setRoot(for:)` dismisses what the previous root presents before it replaces the root.** The new root can be among it, and closing a popover takes its content's view out of whatever window it is in by then.
+- **Replacing a window's content dismisses what the previous content and its children present, first** (`dismissPresentationsBeforeReplacement(by:)`, for `setRoot(for:)` and `.show(_:)`). Left alone, a sheet stays on screen where no `.dismiss()` reaches it. The new content can be among it, and closing a popover takes its content's view out of whatever window it is in by then. Showing the current content again replaces nothing and dismisses nothing.
 - **Several presentations at once**: `presentedViewControllers` is in presentation order, so the topmost is `.last`. Taking `.first` targets the *oldest* one. See `docs/AppKitSemanticsCorrections.md`.
 - **Sheet timing**: presenting a sheet is synchronous. The handler of `NSWindow.beginSheet` fires on *dismissal*; it is exposed as `onEnd:` and never gates the transition's completion.
 - **Steps of a `.multiple` chain, and the `embed` fallback of `transition(to:in:)`**, are performed with the internal `perform(in:completion:)`, which passes the context's *unresolved* view controller on, so each step resolves it itself.
@@ -196,6 +196,7 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 - `docs/MigratingToSwiftCoordinator.md` — name tables and changed behavior for code coming from CocoaCoordinator or XCoordinator. Update it when a public name changes before 0.1.0.
 - `docs/PresentationCallbackDispatch.md` — why `presented(from:)` never reached subclasses, and why the fix is a separate protocol.
 - `docs/AppKitSemanticsCorrections.md` — four places where UIKit semantics had been carried over to AppKit by mistake.
+- `docs/ReviewAdjudications.md` — review findings that were decided against, with the reasons. Read it before a review and do not report them again.
 - `docs/StateRestorationAndDocumentPlan.md` — early notes on state restoration, superseded by proposal 0001, and on `NSDocument` integration, not implemented.
 - `docs/architecture-review-2026-06-11.md` — the review the AppKit side's design goes back to.
 - `docs/Evolutions/` — proposals for changes headed to `main`, with an index in `README.md`. 0001 to 0003 were written for CocoaCoordinator and use its names; `draft-swift-coordinator.md` covers the move to this library.

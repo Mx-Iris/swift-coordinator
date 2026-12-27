@@ -11,13 +11,21 @@ extension Transition where WindowController: NSWindowController {
         }
     }
 
+    ///
+    /// Makes a presentable the content of the window, and shows the window.
+    ///
+    /// What the previous content and its children present is dismissed, unless the presentable
+    /// is the content already.
+    ///
     public static func show(_ presentable: any ViewPresentable) -> Self {
         Self(presentables: [presentable]) { context, completion in
             guard let windowController = context.windowController else {
                 completion()
                 return
             }
-            windowController.contentViewController = presentable.viewController
+            let newContent = presentable.viewController
+            windowController.contentViewController?.dismissPresentationsBeforeReplacement(by: newContent)
+            windowController.contentViewController = newContent
             windowController.showWindow(nil)
             presentable.notifyPresented(from: windowController)
             completion()

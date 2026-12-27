@@ -45,6 +45,8 @@ Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everyt
 - **Routes are not isolated to the main actor.** `Routable` requires only `Sendable`, so the `Equatable` and `Codable` conformances of a route work on any thread.
 - **Completion handlers are isolated to the main actor.** `PresentationHandler` is `@MainActor () -> Void`.
 - **`trigger` keeps the coordinator alive until the transition has ended.** When its last owner lets go of it in the meantime, for example because it closes itself, the completion and `completeTransition(for:)` are now called all the same. Before, neither was.
+- **`.show(_:)` of a view controller, and `setRoot(for:)`, dismiss what the previous content presents,** its children included. Before, a sheet stayed on screen where no `.dismiss()` reached it.
+- **`.transition(to:in:options:)` honors `duration`.** Before, it ignored the duration of the `TransitionOptions`.
 - **Saved window state is not carried over.** With the `StateRestoration` trait, the names in the archive have changed. Windows saved by a version of your app built with CocoaCoordinator are not restored on the first launch after the update.
 
 ## From XCoordinator
@@ -143,6 +145,7 @@ case .openArticle(let identifier):
 - **`presented(from:)` is called again after a push and a present**, as in XCoordinator 2.x. It arrives before the transition's completion. If you worked around the missing call, remove the workaround.
 - **View controllers have to ask for `presented(from:)`.** Declare `PresentationObserving` on the view controller. Coordinators keep overriding the method.
 - **`embed` replaces what is embedded.** View controllers embedded in the same view before are removed. Pass `replacing: false` to keep them.
+- **`.route(_:on:)` reports the route.** The coordinator it hands over to now gets `completeTransition(for:)`, which XCoordinator did not call.
 - **An interactive transition reports its route.** `completeTransition(for:)` is called when it finishes, but not when it was cancelled. The `completion` given to `registerInteractiveTransition` is called in both cases.
 - **Outside a window, changes to a navigation stack or to pages are not animated.** UIKit would otherwise put them off until the view controller is in a window.
 - **`removeChild(_:)` compares identity.** XCoordinator compared view controllers, so it also removed other children with the same one. It no longer removes any other children that have left the screen; call `removeChildrenIfNeeded()` for that.

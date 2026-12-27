@@ -55,6 +55,24 @@ extension NSViewController {
         completion()
     }
 
+    ///
+    /// Dismisses what the receiver and its children present, because `newContent` is about to
+    /// replace the receiver as the content of a window. Does nothing when it is the same.
+    ///
+    /// AppKit takes the outgoing content out of the window on its own, but not what that
+    /// presented: it would stay attached to a view controller that is in no window any more,
+    /// where no `.dismiss()` reaches it. Call this before the replacement, because the new
+    /// content can be among what is presented, and closing a popover takes its content's view
+    /// out of whatever window it is in.
+    ///
+    func dismissPresentationsBeforeReplacement(by newContent: NSViewController) {
+        guard self !== newContent else { return }
+        for childViewController in children {
+            childViewController.dismissPresentationsBeforeReplacement(by: newContent)
+        }
+        dismissPresentedViewControllersRecursively()
+    }
+
     private func dismissPresentedViewControllersRecursively() {
         guard let currentlyPresentedViewControllers = presentedViewControllers, !currentlyPresentedViewControllers.isEmpty else { return }
         for presentedViewController in currentlyPresentedViewControllers {
