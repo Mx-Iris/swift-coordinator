@@ -422,6 +422,116 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(childCoordinator.children.isEmpty)
     }
 
+    // MARK: Content of a window
+
+    // The coordinator of the previous content leaves the screen, and its subtree goes with it. So
+    // the scene has to take the new content's coordinator over when that is part of the subtree.
+
+    func testShowTakesOverTheCoordinatorThatThePreviousContentPresents() {
+        assertTheSceneTakesOverWhatItsContentPresents { sceneCoordinator, presentedCoordinator in
+            sceneCoordinator.performTransition(.show(presentedCoordinator))
+        }
+    }
+
+    func testShowInAChainTakesOverTheCoordinatorThatThePreviousContentPresents() {
+        assertTheSceneTakesOverWhatItsContentPresents { sceneCoordinator, presentedCoordinator in
+            sceneCoordinator.performTransition(.multiple(.none(), .show(presentedCoordinator)))
+        }
+    }
+
+    /// `.perform(_:on:in:)` also adapts a transition of another type to the coordinator's.
+    func testShowPerformedOnTheScenesOwnWindowTakesOverTheCoordinator() {
+        assertTheSceneTakesOverWhatItsContentPresents { sceneCoordinator, presentedCoordinator in
+            sceneCoordinator.performTransition(
+                .perform(BasicSceneTransition.show(presentedCoordinator), on: sceneCoordinator.rootWindowController, in: TestViewController())
+            )
+        }
+    }
+
+    /// The scene that is handed the route takes the coordinator over, not the one that hands it on.
+    func testShowInARouteHandedToTheSceneTakesOverTheCoordinator() {
+        let presentedCoordinator = TestViewCoordinator()
+        let sceneCoordinator = ContentSceneCoordinator(content: presentedCoordinator)
+        let previousCoordinator = TestViewCoordinator()
+        sceneCoordinator.performTransition(.show(previousCoordinator))
+        previousCoordinator.performTransition(.present(presentedCoordinator, mode: .animator(TestPresentationAnimator())))
+        XCTAssertTrue(presentedCoordinator.parent === previousCoordinator)
+        let appCoordinator = TestAppCoordinator(initialRoute: nil)
+
+        appCoordinator.performTransition(.route(.next, on: sceneCoordinator))
+
+        XCTAssertEqual(sceneCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(presentedCoordinator)])
+        XCTAssertTrue(presentedCoordinator.parent === sceneCoordinator)
+    }
+
+    /// The scene of that window keeps what it shows, and not the one that performs the transition,
+    /// whose window can close much earlier.
+    func testShowPerformedOnTheWindowOfAnotherSceneMovesNoCoordinator() {
+        let sceneCoordinator = TestSceneCoordinator(windowController: OffscreenWindowController())
+        let otherSceneCoordinator = TestSceneCoordinator(windowController: OffscreenWindowController())
+        let shownCoordinator = KeptViewCoordinator()
+        otherSceneCoordinator.addChild(shownCoordinator)
+
+        sceneCoordinator.performTransition(
+            .perform(BasicSceneTransition.show(shownCoordinator), on: otherSceneCoordinator.rootWindowController, in: TestViewController())
+        )
+
+        XCTAssertTrue(otherSceneCoordinator.rootWindowController.contentViewController === shownCoordinator.rootViewController)
+        XCTAssertTrue(shownCoordinator.parent === otherSceneCoordinator)
+        XCTAssertTrue(sceneCoordinator.children.isEmpty)
+    }
+
+    func testShowOfACoordinatorAboveTheSceneKeepsTheTreeFreeOfCycles() {
+        let parentCoordinator = TestViewCoordinator()
+        let sceneCoordinator = TestSceneCoordinator(windowController: OffscreenWindowController())
+        parentCoordinator.addChild(sceneCoordinator)
+
+        sceneCoordinator.performTransition(.show(parentCoordinator))
+
+        XCTAssertNil(parentCoordinator.parent)
+        XCTAssertTrue(sceneCoordinator.parent === parentCoordinator)
+        XCTAssertTrue(sceneCoordinator.children.isEmpty)
+    }
+
+    /// Only the content of the window changes hands. What is presented above it does not.
+    func testPresentingLeavesACoordinatorWithTheParentItHas() {
+        let sceneCoordinator = TestSceneCoordinator(windowController: OffscreenWindowController())
+        let previousParentCoordinator = TestViewCoordinator()
+        let presentedCoordinator = KeptViewCoordinator()
+        previousParentCoordinator.addChild(presentedCoordinator)
+
+        sceneCoordinator.performTransition(.present(presentedCoordinator, mode: .animator(TestPresentationAnimator())))
+
+        XCTAssertTrue(presentedCoordinator.parent === previousParentCoordinator)
+        XCTAssertTrue(sceneCoordinator.children.isEmpty)
+    }
+
+    /// `show` makes the coordinator that the previous content presents the content of the scene.
+    private func assertTheSceneTakesOverWhatItsContentPresents(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        show: (_ sceneCoordinator: TestSceneCoordinator, _ presentedCoordinator: TestViewCoordinator) -> Void
+    ) {
+        let sceneCoordinator = TestSceneCoordinator(windowController: OffscreenWindowController())
+        let previousCoordinator = TestViewCoordinator()
+        sceneCoordinator.performTransition(.show(previousCoordinator))
+        let presentedCoordinator = TestViewCoordinator()
+        let nestedCoordinator = KeptViewCoordinator()
+        presentedCoordinator.addChild(nestedCoordinator)
+        previousCoordinator.performTransition(.present(presentedCoordinator, mode: .animator(TestPresentationAnimator())))
+        XCTAssertTrue(presentedCoordinator.parent === previousCoordinator, file: file, line: line)
+
+        show(sceneCoordinator, presentedCoordinator)
+
+        XCTAssertTrue(sceneCoordinator.rootWindowController.contentViewController === presentedCoordinator.rootViewController, file: file, line: line)
+        XCTAssertNil(presentedCoordinator.rootViewController.presentingViewController, file: file, line: line)
+        // The previous one has left the screen.
+        XCTAssertEqual(sceneCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(presentedCoordinator)], file: file, line: line)
+        XCTAssertTrue(presentedCoordinator.parent === sceneCoordinator, file: file, line: line)
+        XCTAssertEqual(presentedCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(nestedCoordinator)], file: file, line: line)
+        XCTAssertTrue(nestedCoordinator.parent === presentedCoordinator, file: file, line: line)
+    }
+
     // MARK: Transition context
 
     func testContextViewControllerFallsBackToTheWindowControllersContent() {

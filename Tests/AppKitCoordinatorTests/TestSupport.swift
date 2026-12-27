@@ -104,6 +104,37 @@ final class TestSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransiti
     }
 }
 
+/// A window controller that never brings its window on screen, for tests of `.show(_:)`.
+final class OffscreenWindowController: NSWindowController {
+    init() {
+        let window = NSWindow(contentViewController: TestViewController())
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func showWindow(_ sender: Any?) {}
+}
+
+/// A scene that shows `content` for every route, in a window that stays off screen.
+@MainActor
+final class ContentSceneCoordinator: SceneCoordinator<TestRoute, BasicSceneTransition> {
+    private let content: any ViewPresentable
+
+    init(content: any ViewPresentable) {
+        self.content = content
+        super.init(windowController: OffscreenWindowController(), initialRoute: nil)
+    }
+
+    override func prepareTransition(for route: TestRoute) -> BasicSceneTransition {
+        .show(content)
+    }
+}
+
 /// A router that implements only the protocol's one requirement.
 @MainActor
 final class TriggerOnlyRouter: Router {
