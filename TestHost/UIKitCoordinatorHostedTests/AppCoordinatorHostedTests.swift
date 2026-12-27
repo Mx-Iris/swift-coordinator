@@ -24,6 +24,7 @@ final class AppCoordinatorHostedTests: HostedTestCase {
             requestedBy: {
                 appCoordinator.trigger(.openDocument(name: "Report"), with: .default) { completionCount += 1 }
             },
+            isRequestFinished: { completionCount > 0 },
             connecting: { windowScene, connectionOptions in
                 completionCountWhenConnecting = completionCount
                 receivedActivityTypes = connectionOptions.userActivities.map { $0.activityType }
@@ -148,7 +149,7 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         }
 
         XCTAssertEqual(requests, [
-            .activation(sessionIdentifier: nil, activityType: TestAppCoordinator.documentActivityType),
+            .opening(role: .windowApplication, activityType: TestAppCoordinator.documentActivityType, requestingSessionIdentifier: nil),
             .activation(sessionIdentifier: sessionIdentifier, activityType: nil),
             .destruction(sessionIdentifier: sessionIdentifier),
         ])
@@ -158,6 +159,32 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         XCTAssertTrue(appCoordinator.children.isEmpty)
         _ = await becomesTrue(within: 0.5) { events.count > 4 }
         XCTAssertEqual(events.count, 4)
+    }
+
+    func testOpenSceneAsksForTheGivenRoleWithTheGivenOptions() async throws {
+        guard #available(iOS 17, *) else {
+            throw XCTSkip("The system cannot be asked for a role before iOS 17.")
+        }
+        let appCoordinator = TestAppCoordinator()
+        let requestingScene = try await hostWindowScene()
+        let options = UIScene.ActivationRequestOptions()
+        options.requestingScene = requestingScene
+        let completionProbe = CompletionProbe()
+
+        let requests = try recordingRefusedRequests {
+            appCoordinator.performTransition(.openScene(role: .windowExternalDisplayNonInteractive, options: options)) {
+                completionProbe.recordCall()
+            }
+        }
+
+        XCTAssertEqual(requests, [
+            .opening(
+                role: .windowExternalDisplayNonInteractive,
+                activityType: nil,
+                requestingSessionIdentifier: requestingScene.session.persistentIdentifier
+            ),
+        ])
+        XCTAssertEqual(completionProbe.callCount, 1)
     }
 
     // MARK: Helpers
@@ -210,9 +237,10 @@ final class AppCoordinatorHostedTests: HostedTestCase {
     }
 }
 
-/// What the system was asked to do with the session of a scene. `nil` stands for a new one.
+/// What the system was asked to do with the session of a scene, or with a new one.
 private enum SceneSessionRequest: Equatable {
-    case activation(sessionIdentifier: String?, activityType: String?)
+    case opening(role: UISceneSession.Role, activityType: String?, requestingSessionIdentifier: String?)
+    case activation(sessionIdentifier: String, activityType: String?)
     case destruction(sessionIdentifier: String)
 }
 
@@ -221,10 +249,27 @@ private enum SceneSessionRequest: Equatable {
 private final class RefusingApplication: UIApplication {
     static var requests: [SceneSessionRequest] = []
 
+    private static func recordActivation(
+        of sceneSession: UISceneSession?,
+        role: UISceneSession.Role,
+        userActivity: NSUserActivity?,
+        options: UIScene.ActivationRequestOptions?
+    ) {
+        if let sceneSession {
+            requests.append(.activation(sessionIdentifier: sceneSession.persistentIdentifier, activityType: userActivity?.activityType))
+        } else {
+            requests.append(.opening(
+                role: role,
+                activityType: userActivity?.activityType,
+                requestingSessionIdentifier: options?.requestingScene?.session.persistentIdentifier
+            ))
+        }
+    }
+
     // The Objective-C method behind the Swift one, which cannot be overridden.
     @available(iOS 17, *)
     override func __activateSceneSession(for request: __UISceneSessionActivationRequest, errorHandler: ((any Error) -> Void)? = nil) {
-        Self.requests.append(.activation(sessionIdentifier: request.session?.persistentIdentifier, activityType: request.userActivity?.activityType))
+        Self.recordActivation(of: request.session, role: request.role, userActivity: request.userActivity, options: request.options)
         errorHandler?(RefusedRequestError())
     }
 
@@ -234,7 +279,7 @@ private final class RefusingApplication: UIApplication {
         options: UIScene.ActivationRequestOptions?,
         errorHandler: ((any Error) -> Void)? = nil
     ) {
-        Self.requests.append(.activation(sessionIdentifier: sceneSession?.persistentIdentifier, activityType: userActivity?.activityType))
+        Self.recordActivation(of: sceneSession, role: .windowApplication, userActivity: userActivity, options: options)
         errorHandler?(RefusedRequestError())
     }
 

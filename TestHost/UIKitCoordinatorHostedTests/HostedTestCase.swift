@@ -8,7 +8,7 @@ import XCTest
 /// Base class for tests that need a window on screen.
 ///
 /// Windows made with `makeVisibleWindow(rootViewController:)` are torn down after each test, and
-/// scenes opened with `openScene(connecting:)` or `openScene(requestedBy:connecting:)` are closed.
+/// scenes opened with `openScene` are closed.
 /// Every wait has a deadline: a completion that never comes fails the test instead of hanging
 /// the run, which matters because `xcodebuild` has no time limit of its own.
 ///
@@ -127,7 +127,7 @@ class HostedTestCase: XCTestCase {
     ///
     /// Opens another scene and calls `connectionHandler` where an app creates its scene
     /// coordinator, in the scene delegate's `scene(_:willConnectTo:options:)`. Returns once the
-    /// scene is attached. It is closed after the test.
+    /// scene is attached and the system has finished opening it. It is closed after the test.
     ///
     /// The scene delegate retains the window that `connectionHandler` returns, and nothing else.
     ///
@@ -140,12 +140,24 @@ class HostedTestCase: XCTestCase {
         line: UInt = #line,
         connecting connectionHandler: @escaping @MainActor (UIWindowScene) -> UIWindow?
     ) async throws -> String {
-        try await openScene(
+        // Only looked at while waiting for the scene. An error can come much later, when the scene
+        // was closed before the system had finished opening it, and must not fail another test.
+        var requestError: (any Error)?
+        // UIKit reports no success, but releases the error handler, and this with it, when it is
+        // done with the request.
+        weak var errorHandlerContent: NSObject?
+        return try await openScene(
             requestedBy: {
+                let content = NSObject()
+                errorHandlerContent = content
                 UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { error in
-                    XCTFail("The system refused to open a scene: \(error)", file: file, line: line)
+                    withExtendedLifetime(content) {
+                        requestError = error
+                    }
                 }
             },
+            isRequestFinished: { requestError != nil || errorHandlerContent == nil },
+            requestError: { requestError },
             connecting: { windowScene, _ in connectionHandler(windowScene) },
             file: file,
             line: line
@@ -153,10 +165,14 @@ class HostedTestCase: XCTestCase {
     }
 
     /// Like `openScene(connecting:)`, for a test that asks the system for the scene itself.
-    /// `request` has to do so before it returns, and for one scene only.
+    /// `request` has to do so before it returns, and for one scene only. `isRequestFinished` tells
+    /// whether the system is done with that: closing the scene earlier would abort the request.
+    /// `requestError` is the error it has reported, which fails the test when no scene has connected.
     @discardableResult
     @nonobjc func openScene(
         requestedBy request: () -> Void,
+        isRequestFinished: () -> Bool,
+        requestError: () -> (any Error)? = { nil },
         connecting connectionHandler: @escaping @MainActor (UIWindowScene, UIScene.ConnectionOptions) -> UIWindow?,
         file: StaticString = #filePath,
         line: UInt = #line
@@ -173,12 +189,20 @@ class HostedTestCase: XCTestCase {
         defer { SceneDelegate.connectionHandler = nil }
 
         request()
-        try await waitUntil("the opened scene connects", file: file, line: line) { openedSessionIdentifier != nil }
+        try await waitUntil("the opened scene connects", file: file, line: line) {
+            openedSessionIdentifier != nil || requestError() != nil
+        }
+        if openedSessionIdentifier == nil, let requestError = requestError() {
+            XCTFail("The system refused to open a scene: \(requestError)", file: file, line: line)
+            throw requestError
+        }
         let sessionIdentifier = try XCTUnwrap(openedSessionIdentifier, file: file, line: line)
         try await waitUntil("the opened scene is attached", file: file, line: line) {
             guard let windowScene = self.connectedWindowScene(withSessionIdentifier: sessionIdentifier) else { return false }
             return windowScene.activationState != .unattached
         }
+        // Not a failure when it takes longer. The scene is there, which is all that a test needs.
+        _ = await becomesTrue(within: Self.absenceTimeout, isRequestFinished)
         return sessionIdentifier
     }
 
