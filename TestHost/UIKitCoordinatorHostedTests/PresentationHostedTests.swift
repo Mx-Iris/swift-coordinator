@@ -203,6 +203,8 @@ final class PresentationHostedTests: HostedTestCase {
         XCTAssertNotNil(sheetViewController?.viewIfLoaded?.window)
 
         newRootCoordinator.setRoot(for: window)
+        // Not presented itself, so it is told at once.
+        XCTAssertEqual(newRootCoordinator.presentationCallbackCount, 1)
 
         try await waitUntil("the sheet is off screen") { sheetViewController?.viewIfLoaded?.window == nil }
         try await waitUntil("the previous root is released") { previousRootViewController == nil }
@@ -227,7 +229,8 @@ final class PresentationHostedTests: HostedTestCase {
 
                 newRootCoordinator.setRoot(for: window)
                 XCTAssertTrue(window.rootViewController === newRootCoordinator.rootViewController, description)
-                XCTAssertEqual(newRootCoordinator.presentationCallbackCount, 2, description)
+                // Told only once its own presentation has ended.
+                XCTAssertEqual(newRootCoordinator.presentationCallbackCount, 1, description)
 
                 // Whatever UIKit still does to end the presentation.
                 let isTakenOffScreen = await becomesTrue(within: 1) {
@@ -235,7 +238,10 @@ final class PresentationHostedTests: HostedTestCase {
                         && previousRootCoordinator.rootViewController.presentedViewController == nil
                 }
                 XCTAssertTrue(isTakenOffScreen, "still presented, \(description)")
+                try await waitUntil("the new root is told, \(description)") { newRootCoordinator.presentationCallbackCount > 1 }
+                XCTAssertTrue(newRootCoordinator.lastPresentationContext === window, description)
                 _ = await becomesTrue(within: 0.5) { false }
+                XCTAssertEqual(newRootCoordinator.presentationCallbackCount, 2, description)
                 let newRootView = try XCTUnwrap(newRootCoordinator.rootViewController.viewIfLoaded, description)
                 XCTAssertTrue(window.rootViewController === newRootCoordinator.rootViewController, description)
                 XCTAssertTrue(newRootView.window === window, description)

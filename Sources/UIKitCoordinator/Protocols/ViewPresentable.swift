@@ -33,6 +33,10 @@ extension ViewPresentable {
     /// What the previous root presents is dismissed. The new root can be among it, for example
     /// a presented flow that takes over the window: only its presentation ends then.
     ///
+    /// `presented(from:)` is called before this method returns, unless the new root is still
+    /// presented. It is called once that presentation has ended then, so that the new root can
+    /// present something itself, and not at all when the window has another root by that time.
+    ///
     /// - Parameter window:
     ///     The window to set the root of.
     ///
@@ -51,7 +55,8 @@ extension ViewPresentable {
     /// gone and the new root is in place: before returning when there was nothing. That includes
     /// what was being dismissed already, by the user for example.
     ///
-    /// The presentable is the root of the window, and has been told, when this method returns.
+    /// The presentable is the root of the window when this method returns. It is told before
+    /// `completion` is called.
     ///
     func setRoot(for window: UIWindow, completion: @escaping PresentationHandler) {
         let newRoot = viewController
@@ -97,6 +102,12 @@ extension ViewPresentable {
                 Task {
                     await newRootPresentation.waitUntilWindowIsReleased()
                     window.putBackView(ofRoot: newRoot)
+                    // Not earlier: until here UIKit refuses what the new root presents, or dismisses
+                    // it as well. Nor when something else has replaced it in the meantime. Made the
+                    // root a second time while this waits, it is told once for each time.
+                    if window.rootViewController === newRoot {
+                        notifyPresented(from: window)
+                    }
                     endStep()
                 }
             }
@@ -104,7 +115,9 @@ extension ViewPresentable {
 
         window.rootViewController = newRoot
         window.makeKeyAndVisible()
-        notifyPresented(from: window)
+        if newRootPresentation == nil {
+            notifyPresented(from: window)
+        }
 
         // What the outgoing root presented stays in the window otherwise, and keeps that root
         // alive.
@@ -139,11 +152,13 @@ extension UIWindow {
     ///
     /// Sets `content` as the root again when it is the root, but its view is not in this window.
     ///
-    /// Not while `content` presents something, which that would dismiss. A full-screen
-    /// presentation takes the view out of the window itself, and puts it back when it ends. Any
-    /// other one leaves the view where it is, so it can still be missing then. So this looks again
-    /// after the presentation, without keeping the window or `content` alive, and gives up when
-    /// that takes too long.
+    /// Not while `content` presents something, which that would dismiss. That happens when `content`
+    /// is made the root twice: told by one of the two, it can present before the other gets here.
+    ///
+    /// A full-screen presentation takes the view out of the window itself, and puts it back when it
+    /// ends. Any other one leaves the view where it is, so it can still be missing then. So this
+    /// looks again after the presentation, without keeping the window or `content` alive, and gives
+    /// up when that takes too long.
     ///
     fileprivate func putBackView(ofRoot content: UIViewController) {
         guard isMissingView(ofRoot: content) else { return }

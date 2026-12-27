@@ -343,16 +343,118 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         }
     }
 
+    /// While it is still being dismissed, UIKit refuses what it presents, or dismisses it as well.
+    func testShowTellsWhatTakesOverTheWindowOnceItsOwnPresentationHasEnded() async throws {
+        for style in [UIModalPresentationStyle.fullScreen, .overFullScreen, .pageSheet] {
+            for isBeingDismissed in [false, true] {
+                let description = "style \(style.rawValue), being dismissed already: \(isBeingDismissed)"
+                let sceneCoordinator = try await openSceneCoordinator(content: RecordingViewCoordinator())
+                let contentCoordinator = RecordingViewCoordinator()
+                let contentViewController = contentCoordinator.rootViewController
+                contentViewController.modalPresentationStyle = style
+                try await perform(.present(contentCoordinator), on: sceneCoordinator)
+                let eventLog = EventLog()
+                contentCoordinator.onPresented = {
+                    eventLog.append("presented")
+                    XCTAssertFalse(contentViewController.isBeingDismissed, description)
+                    XCTAssertNil(contentViewController.presentingViewController, description)
+                    XCTAssertTrue(contentViewController.viewIfLoaded?.window === sceneCoordinator.window, description)
+                    XCTAssertTrue(contentCoordinator.lastPresentationContext === sceneCoordinator.window, description)
+                }
+
+                if isBeingDismissed {
+                    contentViewController.dismiss(animated: true)
+                    XCTAssertTrue(contentViewController.isBeingDismissed, description)
+                }
+                sceneCoordinator.performTransition(.show(contentCoordinator)) { eventLog.append("completion") }
+                eventLog.append("returned")
+                XCTAssertTrue(sceneCoordinator.window.rootViewController === contentViewController, description)
+
+                try await waitUntil("show completes, \(description)") { eventLog.events.contains("completion") }
+                _ = await becomesTrue(within: 0.5) { false }
+                XCTAssertEqual(eventLog.events, ["returned", "presented", "completion"], description)
+            }
+        }
+    }
+
+    /// New content that is not presented itself has nothing to wait for.
+    func testShowTellsNewContentAtOnceWhileThePreviousContentStillDismisses() async throws {
+        let previousCoordinator = RecordingViewCoordinator()
+        let sceneCoordinator = try await openSceneCoordinator(content: previousCoordinator)
+        let closingCoordinator = RecordingViewCoordinator()
+        try await perform(.present(closingCoordinator), on: sceneCoordinator)
+        let newCoordinator = RecordingViewCoordinator()
+        let eventLog = EventLog()
+        newCoordinator.onPresented = { eventLog.append("presented") }
+
+        closingCoordinator.rootViewController.dismiss(animated: true)
+        sceneCoordinator.performTransition(.show(newCoordinator)) { eventLog.append("completion") }
+        eventLog.append("returned")
+
+        try await waitUntil("show completes") { eventLog.events.contains("completion") }
+        _ = await becomesTrue(within: 0.5) { false }
+        XCTAssertEqual(eventLog.events, ["presented", "returned", "completion"])
+    }
+
+    func testShowDoesNotTellContentThatIsReplacedWhileItWaits() async throws {
+        for style in [UIModalPresentationStyle.fullScreen, .pageSheet] {
+            let description = "style \(style.rawValue)"
+            let sceneCoordinator = try await openSceneCoordinator(content: RecordingViewCoordinator())
+            let replacedCoordinator = RecordingViewCoordinator()
+            replacedCoordinator.rootViewController.modalPresentationStyle = style
+            try await perform(.present(replacedCoordinator), on: sceneCoordinator)
+            XCTAssertEqual(replacedCoordinator.presentationCallbackCount, 1, description)
+            let newCoordinator = RecordingViewCoordinator()
+            let firstProbe = CompletionProbe()
+            let secondProbe = CompletionProbe()
+
+            sceneCoordinator.performTransition(.show(replacedCoordinator)) { firstProbe.recordCall() }
+            sceneCoordinator.performTransition(.show(newCoordinator)) { secondProbe.recordCall() }
+
+            try await waitUntil("both complete, \(description)") { firstProbe.callCount > 0 && secondProbe.callCount > 0 }
+            _ = await becomesTrue(within: 0.5) { false }
+            XCTAssertEqual(firstProbe.callCount, 1, description)
+            XCTAssertEqual(secondProbe.callCount, 1, description)
+            XCTAssertEqual(replacedCoordinator.presentationCallbackCount, 1, description)
+            XCTAssertEqual(newCoordinator.presentationCallbackCount, 1, description)
+            XCTAssertTrue(sceneCoordinator.window.rootViewController === newCoordinator.rootViewController, description)
+            XCTAssertEqual(sceneCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(newCoordinator)], description)
+        }
+    }
+
+    /// The new content is the root all the same, so it is told, although it is still presented.
+    func testShowTellsNewContentWhoseDismissalIsNeverReported() async throws {
+        let previousViewController = UnansweredDismissalViewController()
+        let sceneCoordinator = try await openSceneCoordinator(content: previousViewController)
+        let contentViewController = NominallyPresentedViewController()
+        let contentCoordinator = RecordingViewCoordinator(rootViewController: contentViewController)
+        previousViewController.simulatedPresentedViewController = contentViewController
+        contentViewController.simulatedPresentingViewController = previousViewController
+        defer {
+            contentViewController.simulatedPresentingViewController = nil
+            previousViewController.endSimulation()
+        }
+        let eventLog = EventLog()
+        contentCoordinator.onPresented = { eventLog.append("presented") }
+
+        sceneCoordinator.performTransition(.show(contentCoordinator)) { eventLog.append("completion") }
+        eventLog.append("returned")
+
+        // The limit is about ten seconds.
+        try await waitUntil("show completes", timeout: 2 * Self.defaultTimeout) { eventLog.events.contains("completion") }
+        XCTAssertGreaterThan(previousViewController.dismissalCount, 0)
+        XCTAssertEqual(eventLog.events, ["returned", "presented", "completion"])
+    }
+
     ///
     /// A sheet takes over the window and presents something itself as soon as it is told, a
-    /// permission screen for example. On Mac Catalyst UIKit takes the view of the sheet off the
-    /// screen once more later, and `.show(_:)` puts it back. That must not end the presentation.
+    /// permission screen for example.
     ///
-    /// A full-screen presentation takes the view of what presents it out of the window, the other
-    /// one does not.
+    /// A full-screen presentation takes the view of what presents it out of the window, the others
+    /// do not.
     ///
     func testShowKeepsWhatTheNewContentPresentsInTheMeantime() async throws {
-        for style in [UIModalPresentationStyle.fullScreen, .overFullScreen] {
+        for style in [UIModalPresentationStyle.fullScreen, .overFullScreen, .pageSheet] {
             let description = "style \(style.rawValue)"
             let sceneCoordinator = try await openSceneCoordinator(content: RecordingViewCoordinator())
             let contentCoordinator = RecordingViewCoordinator()
@@ -374,7 +476,12 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
             XCTAssertTrue(sceneCoordinator.window.rootViewController === contentViewController, description)
             XCTAssertTrue(contentViewController.presentedViewController === upperViewController, description)
             XCTAssertTrue(upperViewController.presentingViewController === contentViewController, description)
-            XCTAssertTrue(upperViewController.viewIfLoaded?.window === sceneCoordinator.window, description)
+            if style == .pageSheet {
+                // On Mac Catalyst a sheet has a window of its own.
+                XCTAssertNotNil(upperViewController.viewIfLoaded?.window, description)
+            } else {
+                XCTAssertTrue(upperViewController.viewIfLoaded?.window === sceneCoordinator.window, description)
+            }
 
             upperViewController.dismiss(animated: false)
             try await waitUntil("the presentation ends, \(description)") { contentViewController.presentedViewController == nil }
@@ -383,6 +490,49 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
             }
             XCTAssertTrue(sceneCoordinator.window.rootViewController === contentViewController, description)
             XCTAssertEqual(sceneCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(contentCoordinator)], description)
+        }
+    }
+
+    ///
+    /// The content is replaced and shown again while the first `.show(_:)` still waits, and presents
+    /// something then. That takes the content's view out of the window, but the first `.show(_:)`
+    /// must not put it back: setting the root again would end the presentation.
+    ///
+    func testShowThatIsStillWaitingKeepsWhatContentShownAgainPresents() async throws {
+        let sceneCoordinator = try await openSceneCoordinator(content: RecordingViewCoordinator())
+        let contentCoordinator = RecordingViewCoordinator()
+        let contentViewController = contentCoordinator.rootViewController
+        contentViewController.modalPresentationStyle = .pageSheet
+        try await perform(.present(contentCoordinator), on: sceneCoordinator)
+        // On Mac Catalyst the sheet has a window of its own. Retained, it makes the first
+        // `.show(_:)` wait for about two seconds.
+        let sheetWindow = contentViewController.viewIfLoaded?.window
+        let upperViewController = UIViewController()
+        upperViewController.modalPresentationStyle = .fullScreen
+        let upperPresentationProbe = CompletionProbe()
+        let firstProbe = CompletionProbe()
+        let otherProbe = CompletionProbe()
+
+        sceneCoordinator.performTransition(.show(contentCoordinator)) { firstProbe.recordCall() }
+        try await waitUntil("the sheet's presentation ends") { contentViewController.presentingViewController == nil }
+        sceneCoordinator.performTransition(.show(UIViewController())) { otherProbe.recordCall() }
+        contentCoordinator.onPresented = { [weak contentCoordinator] in
+            contentCoordinator?.onPresented = {}
+            contentViewController.present(upperViewController, animated: false) { upperPresentationProbe.recordCall() }
+        }
+        sceneCoordinator.performTransition(.show(contentCoordinator)) { otherProbe.recordCall() }
+
+        try await waitUntil("the content has presented") { upperPresentationProbe.callCount > 0 }
+        try await waitUntil("all complete") { firstProbe.callCount == 1 && otherProbe.callCount == 2 }
+        _ = await becomesTrue(within: 0.5) { false }
+        withExtendedLifetime(sheetWindow) {}
+        XCTAssertTrue(sceneCoordinator.window.rootViewController === contentViewController)
+        XCTAssertTrue(contentViewController.presentedViewController === upperViewController)
+        XCTAssertTrue(upperViewController.viewIfLoaded?.window === sceneCoordinator.window)
+
+        upperViewController.dismiss(animated: false)
+        try await waitUntil("the content is in the window") {
+            contentViewController.presentedViewController == nil && contentViewController.viewIfLoaded?.window === sceneCoordinator.window
         }
     }
 
@@ -522,6 +672,8 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
 
         _ = await becomesTrue(within: 0.5) { false }
         XCTAssertEqual(completionProbes.map { $0.callCount }, [1, 1], description)
+        // When it was presented, and once for each `.show(_:)`.
+        XCTAssertEqual(presentedCoordinator.presentationCallbackCount, 3, description)
         XCTAssertTrue(sceneCoordinator.window.rootViewController === presentedCoordinator.rootViewController, description)
         XCTAssertTrue(presentedCoordinator.rootViewController.viewIfLoaded?.window === sceneCoordinator.window, description)
         XCTAssertEqual(sceneCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(presentedCoordinator)], description)
@@ -580,6 +732,15 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
 
     /// The user closes the window right after signing in, for example.
     func testSceneThatDisconnectsWhileShowIsWaitingIsReleased() async throws {
+        try await assertSceneThatDisconnectsWhileShowIsWaitingIsReleased(showsWhatIsBeingDismissed: false)
+    }
+
+    /// The new content is also what the wait is for, a flow that takes over the window.
+    func testSceneThatDisconnectsWhileItsNewContentIsBeingDismissedIsReleased() async throws {
+        try await assertSceneThatDisconnectsWhileShowIsWaitingIsReleased(showsWhatIsBeingDismissed: true)
+    }
+
+    private func assertSceneThatDisconnectsWhileShowIsWaitingIsReleased(showsWhatIsBeingDismissed: Bool) async throws {
         let parentCoordinator = RecordingViewCoordinator()
         // Only the parent and the scene delegate retain them, as in an application.
         weak var sceneCoordinator: TestSceneCoordinator?
@@ -602,10 +763,10 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         }
 
         func showDuringADismissal() {
-            let createdViewController = UIViewController()
-            releaseRecord.add(createdViewController, as: "the new content")
+            let newContent = (showsWhatIsBeingDismissed ? closingViewController : nil) ?? UIViewController()
+            releaseRecord.add(newContent, as: "the new content")
             closingViewController?.dismiss(animated: true)
-            sceneCoordinator?.performTransition(.show(createdViewController)) { completionProbe.recordCall() }
+            sceneCoordinator?.performTransition(.show(newContent)) { completionProbe.recordCall() }
         }
         showDuringADismissal()
         XCTAssertEqual(releaseRecord.remainingNames.count, 5)
@@ -929,4 +1090,11 @@ private final class UnansweredDismissalViewController: UIViewController {
         simulatedPresentedViewController = nil
         keptCompletions = []
     }
+}
+
+/// Says that something presents it.
+private final class NominallyPresentedViewController: UIViewController {
+    weak var simulatedPresentingViewController: UIViewController?
+
+    override var presentingViewController: UIViewController? { simulatedPresentingViewController }
 }

@@ -354,6 +354,8 @@ final class DetailCoordinator: ViewCoordinator<DetailRoute, BasicViewTransition>
 
 A `presented(from:)` in a view controller that does not declare the conformance compiles and is never called.
 
+It is called before the transition's completion. On UIKit, a view controller that is still presented when `.show(_:)` or `setRoot(for:)` makes it the content of a window is told once that presentation has ended, after the call has returned, so that it can present something itself.
+
 ## AppKit
 
 | Coordinator | Manages |

@@ -27,7 +27,8 @@ extension Transition where Target: UIWindowScene {
     ///
     /// The window is the one of the scene's `SceneCoordinator`, whichever window is key. As with
     /// `ViewPresentable.setRoot(for:)`, what the previous content presents is dismissed, and the
-    /// presentable gets `presented(from:)` with the window. The transition completes once
+    /// presentable gets `presented(from:)` with the window: at once, or, when it is itself still
+    /// presented, once that presentation has ended. The transition completes after that, once
     /// nothing of the previous content is left on screen, or at once when it presents nothing.
     ///
     /// The scene's coordinator becomes the parent of the presentable's coordinator, also when

@@ -196,6 +196,8 @@ No names change on AppKit. On UIKit, a transition can now be performed on a wind
 
   So when the window closes, that coordinator leaves the tree together with the scene coordinator, and its own children are removed. To keep it for another window, retain it yourself, and once the window has closed, add it to a coordinator again with `addChild(_:)`, and its children to it.
 
+- **On UIKit, `setRoot(for:)` tells a new root that is still presented later,** for example a sign-in flow that takes over the window from the content that presented it. It gets `presented(from:)` once its presentation has ended, not before `setRoot(for:)` returns. Before, UIKit refused or dismissed what it presented there. Every other root is still told before the method returns.
+
 ## `Transition<…>` inside a coordinator
 
 In a coordinator class, `Transition` is the class's generic parameter and hides the struct of the same name. This does not compile:
