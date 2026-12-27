@@ -99,7 +99,7 @@ open class RedirectionRouter<ParentRoute: Routable, Route: Routable>: Router, Vi
     /// Override to react to it.
     ///
     /// - Note:
-    ///     Like `ViewCoordinator.presented(from:)`, this member must stay in the class
+    ///     Like `Coordinator.presented(from:)`, this member must stay in the class
     ///     body, with the `PresentationObserving` conformance on the class
     ///     declaration, so that a subclass `override` is what transitions reach.
     ///

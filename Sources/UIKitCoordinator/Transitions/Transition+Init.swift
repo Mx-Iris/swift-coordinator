@@ -8,14 +8,14 @@
 
 #if canImport(UIKit)
 
-import UIKit
+public import UIKit
 import OSLog
 import SwiftCoordinator
 import CoordinatorSupport
 
 // MARK: - Presenting and dismissing
 
-extension Transition {
+extension Transition where Target: UIViewController {
     ///
     /// Presents a presentable from the context view controller, or from the topmost view
     /// controller presented above it.
@@ -375,18 +375,18 @@ extension Transition {
         }
     }
 
-    /// Performs `transition` on `viewController` instead of on the coordinator's root view
-    /// controller.
+    /// Performs `transition` on `target` instead of on what the coordinator performs its
+    /// transitions on. The two can be of different types.
     public static func perform<TransitionType: TransitionProtocol>(
         _ transition: TransitionType,
-        on viewController: TransitionType.ViewController
+        on target: TransitionType.Target
     ) -> Self {
         Self(
             presentables: transition.presentables,
-            participants: [viewController] + transition.knownParticipants,
+            participants: [target as? any Presentable].compactMap { $0 } + transition.knownParticipants,
             animation: transition.animation
         ) { context, completion in
-            transition.perform(on: viewController, with: context.options, completion: completion)
+            transition.perform(on: target, with: context.options, completion: completion)
         }
     }
 }

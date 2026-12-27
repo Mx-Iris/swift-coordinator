@@ -16,7 +16,7 @@ import CoordinatorSupport
 /// transitions and performs them.
 ///
 /// Only subclasses of `CoordinatorNode` can conform, which in practice means
-/// subclasses of `ViewCoordinator`. The coordinator tree — `parent`, `children` and the
+/// subclasses of `Coordinator`. The coordinator tree — `parent`, `children` and the
 /// methods that add and remove children — comes from `CoordinatorNode`, so its rules
 /// hold for every conformer.
 ///

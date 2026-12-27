@@ -16,7 +16,7 @@ import CoordinatorSupport
 public typealias SplitTransition = Transition<UISplitViewController>
 
 // UIKit reports the end of none of these changes, so they all complete at once.
-extension Transition where ViewController: UISplitViewController {
+extension Transition where Target: UISplitViewController {
     ///
     /// Sets the split view controller's `viewControllers`: the primary one, then the
     /// supplementary one if there are three, then the secondary one.

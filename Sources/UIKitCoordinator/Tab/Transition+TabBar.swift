@@ -16,7 +16,7 @@ import CoordinatorSupport
 /// Transitions for a coordinator whose root view controller is a `UITabBarController`.
 public typealias TabBarTransition = Transition<UITabBarController>
 
-extension Transition where ViewController: UITabBarController {
+extension Transition where Target: UITabBarController {
     ///
     /// Replaces the tabs.
     ///

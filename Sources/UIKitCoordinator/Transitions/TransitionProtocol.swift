@@ -8,7 +8,6 @@
 
 #if canImport(UIKit)
 
-public import UIKit
 import SwiftCoordinator
 import CoordinatorSupport
 
@@ -17,10 +16,10 @@ import CoordinatorSupport
 /// library provides.
 ///
 @MainActor
-public protocol TransitionProtocol<ViewController> {
-    /// The type of the view controller the transition is performed on: the performing
-    /// coordinator's root view controller.
-    associatedtype ViewController: UIViewController
+public protocol TransitionProtocol<Target> {
+    /// The type of the object the transition is performed on. For a `ViewCoordinator` that is
+    /// its root view controller.
+    associatedtype Target: AnyObject
 
     /// What the transition shows to the user. Coordinators among them become children
     /// of the coordinator performing the transition, unless they have a parent already.
@@ -31,13 +30,13 @@ public protocol TransitionProtocol<ViewController> {
     var animation: (any TransitionAnimation)? { get }
 
     ///
-    /// Performs the transition on `viewController`.
+    /// Performs the transition on `target`.
     ///
     /// - Warning:
     ///     Prefer triggering a route, or a coordinator's `performTransition`, over calling
     ///     this directly: neither the coordinator tree nor completed routes are updated here.
     ///
-    func perform(on viewController: ViewController, with options: TransitionOptions, completion: PresentationHandler?)
+    func perform(on target: Target, with options: TransitionOptions, completion: PresentationHandler?)
     static func multiple(_ transitions: [Self]) -> Self
 }
 

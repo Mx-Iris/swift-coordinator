@@ -314,6 +314,129 @@ struct ViewCoordinatorTests {
 }
 
 @MainActor
+@Suite("Container coordinators")
+struct ContainerCoordinatorTests {
+    @Test("a navigation coordinator reports a finished route to the caller, the hook and the observers, and performs on its root")
+    func navigationCoordinatorReportsRoutes() async {
+        let coordinator = ReportingNavigationCoordinator(rootViewController: UINavigationController(), initialRoute: nil)
+        await expectReports(of: coordinator, performingOn: coordinator.rootViewController) { coordinator.onStep = $0 }
+    }
+
+    @Test("a split coordinator reports a finished route to the caller, the hook and the observers, and performs on its root")
+    func splitCoordinatorReportsRoutes() async {
+        let coordinator = ReportingSplitCoordinator(rootViewController: UISplitViewController(style: .doubleColumn), initialRoute: nil)
+        await expectReports(of: coordinator, performingOn: coordinator.rootViewController) { coordinator.onStep = $0 }
+    }
+
+    @Test("a tab bar coordinator reports a finished route to the caller, the hook and the observers, and performs on its root")
+    func tabBarCoordinatorReportsRoutes() async {
+        let coordinator = ReportingTabBarCoordinator(rootViewController: UITabBarController(), initialRoute: nil)
+        await expectReports(of: coordinator, performingOn: coordinator.rootViewController) { coordinator.onStep = $0 }
+    }
+
+    @Test("a page coordinator reports a finished route to the caller, the hook and the observers, and performs on its root")
+    func pageCoordinatorReportsRoutes() async {
+        let coordinator = ReportingPageCoordinator(rootViewController: UIPageViewController(), pages: [UIViewController()])
+        await expectReports(of: coordinator, performingOn: coordinator.rootViewController) { coordinator.onStep = $0 }
+    }
+
+    /// Takes any coordinator by its base class, the way code that works with all of them does.
+    private func expectReports<TransitionType: TransitionProtocol>(
+        of coordinator: Coordinator<TestRoute, TransitionType>,
+        performingOn rootViewController: UIViewController,
+        sourceLocation: SourceLocation = #_sourceLocation,
+        observeSteps: (@escaping @MainActor (ReportingStep) -> Void) -> Void
+    ) async {
+        var events: [String] = []
+        observeSteps { step in
+            switch step {
+            case .perform(let target):
+                #expect(target === rootViewController, sourceLocation: sourceLocation)
+                events.append("perform")
+            case .hook(let route):
+                events.append("hook \(route)")
+            }
+        }
+        _ = coordinator.addCompletedRouteObserver { events.append("observer \($0)") }
+        let completedRoutes = coordinator.completedRoutes()
+
+        coordinator.trigger(.next) { events.append("caller") }
+
+        #expect(events == ["perform", "caller", "hook next", "observer next"], sourceLocation: sourceLocation)
+        // The sequence keeps the route until it is read. Without one in it, reading would never end.
+        guard events.contains("observer next") else { return }
+        var completedRouteIterator = completedRoutes.makeAsyncIterator()
+        #expect(await completedRouteIterator.next() == .next, sourceLocation: sourceLocation)
+    }
+}
+
+/// What a container coordinator of these tests tells.
+private enum ReportingStep {
+    case perform(target: UIViewController)
+    case hook(TestRoute)
+}
+
+private final class ReportingNavigationCoordinator: NavigationCoordinator<TestRoute> {
+    var onStep: @MainActor (ReportingStep) -> Void = { _ in }
+
+    override func prepareTransition(for route: TestRoute) -> NavigationTransition {
+        NavigationTransition { context, completion in
+            self.onStep(.perform(target: context.viewController))
+            completion()
+        }
+    }
+
+    override func completeTransition(for route: TestRoute) {
+        onStep(.hook(route))
+    }
+}
+
+private final class ReportingSplitCoordinator: SplitCoordinator<TestRoute> {
+    var onStep: @MainActor (ReportingStep) -> Void = { _ in }
+
+    override func prepareTransition(for route: TestRoute) -> SplitTransition {
+        SplitTransition { context, completion in
+            self.onStep(.perform(target: context.viewController))
+            completion()
+        }
+    }
+
+    override func completeTransition(for route: TestRoute) {
+        onStep(.hook(route))
+    }
+}
+
+private final class ReportingTabBarCoordinator: TabBarCoordinator<TestRoute> {
+    var onStep: @MainActor (ReportingStep) -> Void = { _ in }
+
+    override func prepareTransition(for route: TestRoute) -> TabBarTransition {
+        TabBarTransition { context, completion in
+            self.onStep(.perform(target: context.viewController))
+            completion()
+        }
+    }
+
+    override func completeTransition(for route: TestRoute) {
+        onStep(.hook(route))
+    }
+}
+
+private final class ReportingPageCoordinator: PageCoordinator<TestRoute> {
+    var onStep: @MainActor (ReportingStep) -> Void = { _ in }
+
+    override func prepareTransition(for route: TestRoute) -> PageTransition {
+        PageTransition { context, completion in
+            self.onStep(.perform(target: context.viewController))
+            completion()
+        }
+    }
+
+    override func completeTransition(for route: TestRoute) {
+        onStep(.hook(route))
+    }
+}
+
+@MainActor
 @Suite("Redirection router")
 struct RedirectionRouterTests {
     @Test("a triggered route is mapped and triggered on the parent")

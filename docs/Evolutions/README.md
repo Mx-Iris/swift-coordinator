@@ -10,4 +10,4 @@
 | 0002 | [协调器核心抽象收敛](0002-core-abstraction-consolidation.md) | Implemented |
 | 0003 | [公开 API 细节清理与 Rx 扩展对齐](0003-public-api-surface-cleanup.md) | Implemented |
 | 0004 | [swift-coordinator：AppKit 与 UIKit 共用的协调器库](0004-swift-coordinator.md) | Implemented |
-| draft | [UIKit 端的 SceneCoordinator 与 AppCoordinator](draft-uikit-scene-coordinator.md) | Accepted |
+| draft | [UIKit 端的 SceneCoordinator 与 AppCoordinator](draft-uikit-scene-coordinator.md) | In Progress |

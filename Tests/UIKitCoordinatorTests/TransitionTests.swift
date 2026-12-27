@@ -4,6 +4,25 @@ import Testing
 import UIKit
 import UIKitCoordinator
 
+/// Something a transition can be performed on that has nothing to do with user interface.
+private final class PlainTarget {}
+
+private final class FormerNameViewController: UIViewController {
+    var isPerformed = false
+}
+
+// `ViewController` is what `Target` was called in 0.1.0. Deprecated itself, so that using the
+// deprecated name does not warn.
+@available(*, deprecated)
+extension Transition where ViewController == FormerNameViewController {
+    fileprivate static func markPerformed() -> Self {
+        Self { context, completion in
+            context.viewController.isPerformed = true
+            completion()
+        }
+    }
+}
+
 @MainActor
 @Suite("Transitions")
 struct TransitionTests {
@@ -117,6 +136,97 @@ struct TransitionTests {
         BasicViewTransition.perform(innerTransition, on: otherViewController).perform(on: UIViewController(), with: .default, completion: nil)
 
         #expect(targetedViewController === otherViewController)
+    }
+
+    // MARK: Targets other than view controllers
+
+    @Test("multiple, perform and none work on any object, and every step gets it")
+    func composingWorksOnAnyObject() {
+        let target = PlainTarget()
+        var events: [String] = []
+        func makeStep(_ name: String) -> Transition<PlainTarget> {
+            Transition { context, completion in
+                #expect(context.target === target)
+                #expect(!context.options.animated)
+                events.append(name)
+                completion()
+            }
+        }
+
+        Transition<PlainTarget>.multiple(
+            makeStep("first step"),
+            .none(),
+            .perform { events.append("action") },
+            .multiple([makeStep("nested step")]),
+            makeStep("last step")
+        ).perform(on: target, with: TransitionOptions(animated: false)) { events.append("completion") }
+
+        #expect(events == ["first step", "action", "nested step", "last step", "completion"])
+    }
+
+    @Test("route and trigger work in a transition on any object")
+    func routingWorksOnAnyObject() {
+        let router = TriggerOnlyRouter()
+        let coordinator = HookRecordingViewCoordinator()
+        var completionCount = 0
+
+        Transition<PlainTarget>.multiple(
+            .trigger(TestRoute.initial, on: router),
+            .route(.next, on: coordinator)
+        ).perform(on: PlainTarget(), with: .default) { completionCount += 1 }
+
+        #expect(router.triggeredRoutes == [.initial])
+        #expect(coordinator.hookRoutes == [.next])
+        #expect(completionCount == 1)
+    }
+
+    @Test("perform(_:on:) runs a transition on a target of another type")
+    func performTargetsAnObjectOfAnotherType() {
+        let plainTarget = PlainTarget()
+        let viewController = UIViewController()
+        var targets: [AnyObject] = []
+        let plainTransition = Transition<PlainTarget> { context, completion in
+            targets.append(context.target)
+            completion()
+        }
+        let viewTransition = BasicViewTransition { context, completion in
+            targets.append(context.target)
+            completion()
+        }
+
+        BasicViewTransition.perform(plainTransition, on: plainTarget).perform(on: UIViewController(), with: .default, completion: nil)
+        Transition<PlainTarget>.perform(viewTransition, on: viewController).perform(on: PlainTarget(), with: .default, completion: nil)
+
+        #expect(targets.count == 2)
+        #expect(targets.first === plainTarget)
+        #expect(targets.last === viewController)
+    }
+
+    @Test("the context's target and viewController are the same view controller, with its own type")
+    func contextOffersTheViewController() {
+        let navigationController = UINavigationController()
+        var contextViewController: UINavigationController?
+        var contextTarget: UINavigationController?
+
+        NavigationTransition { context, completion in
+            contextViewController = context.viewController
+            contextTarget = context.target
+            completion()
+        }.perform(on: navigationController, with: .default, completion: nil)
+
+        #expect(contextViewController === navigationController)
+        #expect(contextTarget === navigationController)
+    }
+
+    // Deprecated itself, so that using the deprecated name does not warn.
+    @available(*, deprecated)
+    @Test("an extension that uses the former name of Target still works")
+    func extensionWithTheFormerNameWorks() {
+        let viewController = FormerNameViewController()
+
+        Transition<FormerNameViewController>.markPerformed().perform(on: viewController, with: .default, completion: nil)
+
+        #expect(viewController.isPerformed)
     }
 
     // MARK: Embedding

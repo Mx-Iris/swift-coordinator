@@ -1,6 +1,6 @@
 # Draft - UIKit 端的 SceneCoordinator 与 AppCoordinator
 
-- **状态**: Accepted
+- **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-27
 - **最后更新**: 2026-12-27
@@ -320,7 +320,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
 
 ## 落地步骤
 
-1. **转场的参数改成 `Target`，抽出 `Coordinator` 基类** —— 改动地图标步骤 1 的各行
+1. **转场的参数改成 `Target`，抽出 `Coordinator` 基类（待验证）** —— 改动地图标步骤 1 的各行
    - 依赖：无
    - 行为：
      - 原有测试不改就全部通过

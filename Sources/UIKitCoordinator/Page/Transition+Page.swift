@@ -16,7 +16,7 @@ import CoordinatorSupport
 /// Transitions for a coordinator whose root view controller is a `UIPageViewController`.
 public typealias PageTransition = Transition<UIPageViewController>
 
-extension Transition where ViewController: UIPageViewController {
+extension Transition where Target: UIPageViewController {
     ///
     /// Shows a page, or two pages side by side.
     ///

@@ -12,16 +12,29 @@ public import UIKit
 import SwiftCoordinator
 import CoordinatorSupport
 
+///
+/// What a coordinator performs for a route, created by one of the factory methods.
+///
+/// Which of them there are depends on `Target`, the type of the object the transition is
+/// performed on. `none()`, `multiple(_:)`, `route(_:on:)`, `trigger(_:on:)` and `perform(_:)`
+/// work with any.
+///
 @MainActor
-public struct Transition<ViewController: UIViewController>: TransitionProtocol {
+public struct Transition<Target: AnyObject>: TransitionProtocol {
+    /// The former name of `Target`, from when a transition could only be performed on a view
+    /// controller.
+    @available(*, deprecated, renamed: "Target")
+    public typealias ViewController = Target
+
     ///
-    /// What a transition works with when it is performed: the performing coordinator's
-    /// root view controller, and the options the route was triggered with.
+    /// What a transition works with when it is performed: the object it is performed on, and
+    /// the options the route was triggered with.
     ///
     @MainActor
     public struct Context {
-        /// The view controller the transition is performed on.
-        public let viewController: ViewController
+        /// The object the transition is performed on. For a `ViewCoordinator` that is its root
+        /// view controller.
+        public let target: Target
 
         /// The options the route was triggered with.
         public let options: TransitionOptions
@@ -78,16 +91,21 @@ public struct Transition<ViewController: UIViewController>: TransitionProtocol {
 
     // MARK: Performing
 
-    public func perform(on viewController: ViewController, with options: TransitionOptions, completion: PresentationHandler?) {
+    public func perform(on target: Target, with options: TransitionOptions, completion: PresentationHandler?) {
         let completionGuard = CompletionGuard(completion: completion, transitionDescription: String(describing: Self.self))
-        let context = Context(viewController: viewController, options: options)
+        let context = Context(target: target, options: options)
         performClosure(context) { completionGuard.fulfill() }
     }
 
     /// Performs the transition with a context another transition was given.
     func perform(in context: Context, completion: PresentationHandler?) {
-        perform(on: context.viewController, with: context.options, completion: completion)
+        perform(on: context.target, with: context.options, completion: completion)
     }
+}
+
+extension Transition.Context where Target: UIViewController {
+    /// The view controller the transition is performed on.
+    public var viewController: Target { target }
 }
 
 /// Lets `Transition.participants` be read where only `TransitionProtocol` is known.

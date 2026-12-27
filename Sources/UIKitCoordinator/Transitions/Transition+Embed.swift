@@ -12,7 +12,7 @@ public import UIKit
 import SwiftCoordinator
 import CoordinatorSupport
 
-extension Transition {
+extension Transition where Target: UIViewController {
     ///
     /// Embeds a presentable's view controller into a view.
     ///

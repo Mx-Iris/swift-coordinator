@@ -21,7 +21,7 @@ public typealias NavigationTransition = Transition<UINavigationController>
 // animated, it completes at once. A change UIKit puts off, because it is performing a transition
 // that it cannot preempt, completes after that. The next one then waits until it has been made,
 // because what that has to do depends on the stack: which page a pop removes, for example.
-extension Transition where ViewController: UINavigationController {
+extension Transition where Target: UINavigationController {
     ///
     /// Pushes a presentable onto the navigation stack.
     ///

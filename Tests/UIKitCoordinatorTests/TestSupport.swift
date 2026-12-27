@@ -40,9 +40,9 @@ final class TestViewCoordinator: ViewCoordinator<TestRoute, BasicViewTransition>
 final class ManualTransitionDriver {
     private(set) var pendingCompletion: PresentationHandler?
 
-    func makeTransition<ViewController>(
+    func makeTransition<Target>(
         presenting presentables: [any Presentable] = []
-    ) -> Transition<ViewController> {
+    ) -> Transition<Target> {
         Transition(presentables: presentables) { _, completion in
             self.pendingCompletion = completion
         }
