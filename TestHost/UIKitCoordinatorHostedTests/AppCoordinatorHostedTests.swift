@@ -131,6 +131,36 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         XCTAssertEqual(self.connectedSessionIdentifiers(), connectedSessionIdentifiers)
     }
 
+    /// Nothing is left to ask the system for: the coordinator does not know its scene any more.
+    func testActivatingAndClosingASceneThatHasDisconnectedAsksTheSystemForNothing() async throws {
+        let appCoordinator = TestAppCoordinator()
+        let sessionIdentifier = try await openScene(for: appCoordinator)
+        let closedCoordinator = try sceneCoordinator(withSessionIdentifier: sessionIdentifier, in: appCoordinator)
+        await closeScene(withSessionIdentifier: sessionIdentifier)
+        try await waitUntil("the coordinator lets go of its scene") { closedCoordinator.windowScene == nil }
+        var events: [String] = []
+
+        let requests = try recordingRefusedRequests {
+            appCoordinator.performTransition(
+                .multiple(
+                    .activateScene(closedCoordinator),
+                    .perform { events.append("after activating") },
+                    .closeScene(closedCoordinator),
+                    .perform { events.append("after closing") }
+                )
+            ) {
+                events.append("completion")
+            }
+        }
+
+        XCTAssertEqual(events, ["after activating", "after closing", "completion"])
+        XCTAssertEqual(requests, [])
+        XCTAssertNil(closedCoordinator.parent)
+        XCTAssertTrue(appCoordinator.children.isEmpty)
+        _ = await becomesTrue(within: 0.5) { events.count > 3 }
+        XCTAssertEqual(events.count, 3)
+    }
+
     // MARK: Refused requests
 
     ///
@@ -241,7 +271,7 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         try XCTUnwrap(
             appCoordinator.children
                 .compactMap { $0 as? AppTestSceneCoordinator }
-                .first { $0.rootWindowScene.session.persistentIdentifier == sessionIdentifier },
+                .first { $0.sessionIdentifier == sessionIdentifier },
             file: file,
             line: line
         )
@@ -376,7 +406,11 @@ private final class TestAppCoordinator: AppCoordinator<AppTestRoute> {
 /// A scene coordinator with an empty view controller as its content.
 @MainActor
 private final class AppTestSceneCoordinator: SceneCoordinator<HostedTestRoute, SceneTransition> {
+    /// Also there after the scene has disconnected.
+    let sessionIdentifier: String
+
     init(windowScene: UIWindowScene) {
+        sessionIdentifier = windowScene.session.persistentIdentifier
         super.init(windowScene: windowScene, initialTransition: .show(UIViewController()))
     }
 

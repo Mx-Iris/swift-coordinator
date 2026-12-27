@@ -82,6 +82,7 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 
 - 收到这个 scene 的断开通知后，协调器清掉子节点并离开父节点；正被父协调器的转场持有时，等那次转场结束再离开。
 - **「是否还在」只看有没有断开过，不看激活状态**，否则刚建好、还没激活的协调器会被剪掉。
+- **断开后协调器放开 scene**，`rootWindowScene` 变为 `nil`。scene 强持有 delegate，单窗口 app 的 delegate 又持有协调器，不放开就成环，窗口和内容永远不释放。之后再触发的路由记警告、照常完成，不展示任何东西。
 - 重连时 app 在 scene delegate 里建一个新的协调器，旧的不复用。
 
 ### AppCoordinator
@@ -258,12 +259,14 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
 
 @MainActor
 public protocol ScenePresentable: Presentable {
-    var windowScene: UIWindowScene { get }
+    /// `nil` for a coordinator whose scene has disconnected.
+    var windowScene: UIWindowScene? { get }
 }
 
 open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Coordinator<Route, Transition>, ScenePresentable
 where Transition.Target: UIWindowScene {
-    public let rootWindowScene: Transition.Target
+    /// `nil` once the scene has disconnected; `rootSceneDidDisconnect()` can still read it.
+    public private(set) var rootWindowScene: Transition.Target?
     public let window: UIWindow
 
     /// Pass `window` to use a window subclass, or one that has been configured; it must belong to `windowScene`.
@@ -347,7 +350,8 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
    - 行为：
      - 初始路由在 `init` 返回前执行，窗口已有根控制器并且可见
      - scene 还没激活时，协调器不会被父协调器剪掉
-     - scene 断开后，协调器离开父节点，它和窗口、子协调器都被释放
+     - scene 断开后，协调器离开父节点，它和窗口、子协调器都被释放；协调器由 scene delegate 持有时也一样
+     - scene 断开后再触发的路由照常完成一次，不展示、不收养
      - 断开时正被父协调器的转场持有，等那次转场结束再离开
      - `.show(_:)` 结束时，旧内容弹出的东西已经关掉，新内容收到过 `presented(from:)`
      - 旧内容弹出的流程经 `.show(_:)` 接管窗口后，它的协调器归 scene 协调器，不随旧内容被剪掉（两端）
@@ -415,3 +419,4 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 | 2026-12-27 | 窗口内容归 scene 协调器管 | 自审查出：弹出的流程接管窗口后，协调器随旧内容被释放，界面还在、按钮没反应。否了「剪枝时把还在屏上的子节点交给祖父」：会把不显示界面的辅助协调器也留下来 |
 | 2026-12-27 | 请求加 10 秒兜底 | 释放闭包只在新系统上实测过，库支持到 iOS 15；兜底只持弱引用，不影响正常收尾 |
 | 2026-12-27 | 自审三轮结束 | 查出并修好 1 条严重、8 条一般；最后一批修复（新内容正弹出别的界面时不重设窗口的根）没有再复审，只有测试把关 |
+| 2026-12-27 | 断开后放开 scene | 发布前的窗口测试与对照程序查出单窗口写法成环、永不释放；三轮自审没看出来。`rootWindowScene` 因此是可选值。这处修复在自审之后，由释放测试与对照程序把关 |

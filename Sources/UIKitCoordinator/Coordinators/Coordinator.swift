@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 
+import OSLog
 import SwiftCoordinator
 import CoordinatorSupport
 
@@ -18,9 +19,10 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
     /// it.
     ///
     /// It is read for each transition, the initial one included, and has to be available as
-    /// soon as `init()` has returned.
+    /// soon as `init()` has returned. `nil` once it is gone for good, as a scene is after it has
+    /// disconnected: transitions then complete without being performed.
     ///
-    var transitionTarget: Transition.Target {
+    var transitionTarget: Transition.Target? {
         fatalError("\(type(of: self)) does not say what it performs its transitions on.")
     }
 
@@ -78,8 +80,16 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
     /// the application. Once it has finished, prunes the children of this coordinator and of every
     /// coordinator above it, then calls `completion`.
     ///
+    /// The scene of a `SceneCoordinator` can have disconnected. Then this logs a warning, shows
+    /// nothing, adds no children, and ends in the same way, before it returns.
+    ///
     open func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
-        let target = transitionTarget
+        guard let target = transitionTarget else {
+            logger.warning("Couldn't perform a transition of \(String(describing: self), privacy: .public): its scene has disconnected.")
+            removeChildrenIfNeededUpToRoot()
+            completion?()
+            return
+        }
         let childHold = holdChildren(
             of: transition.presentables,
             takingOver: WindowContent.presentables(of: transition, shownOn: target)

@@ -113,7 +113,7 @@ case .library:
     return .show(LibraryCoordinator())
 ```
 
-The scene delegate then creates and retains only the scene coordinator. An `AppCoordinator` above it opens, activates and closes scenes. The [README](../README.md#uikit) has a complete example.
+The scene delegate then creates and retains only the scene coordinator, and is released with it when the scene disconnects. An `AppCoordinator` above it opens, activates and closes scenes. The [README](../README.md#uikit) has a complete example.
 
 Coordinators of your own that are called `AppCoordinator` or `SceneCoordinator` can keep their names: inside your module they hide those of the library, which are then `UIKitCoordinator.AppCoordinator` and `UIKitCoordinator.SceneCoordinator`.
 

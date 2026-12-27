@@ -102,31 +102,99 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
     func testCoordinatorOfADisconnectedSceneLeavesItsParentAndIsReleased() async throws {
         let parentCoordinator = RecordingViewCoordinator()
         // Only the parent and the scene delegate retain them, as in an application.
-        weak var sceneCoordinator: TestSceneCoordinator?
-        weak var window: UIWindow?
-        weak var contentCoordinator: RecordingViewCoordinator?
-        weak var contentViewController: UIViewController?
+        let releaseRecord = ReleaseRecord()
         let sessionIdentifier = try await openScene { windowScene in
             let createdContentCoordinator = RecordingViewCoordinator()
             let createdCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(createdContentCoordinator))
             parentCoordinator.addChild(createdCoordinator)
-            sceneCoordinator = createdCoordinator
-            window = createdCoordinator.window
-            contentCoordinator = createdContentCoordinator
-            contentViewController = createdContentCoordinator.rootViewController
+            releaseRecord.add(createdCoordinator, as: "the scene coordinator")
+            releaseRecord.add(createdCoordinator.window, as: "the window")
+            releaseRecord.add(createdContentCoordinator, as: "the content's coordinator")
+            releaseRecord.add(createdContentCoordinator.rootViewController, as: "the content")
+            releaseRecord.add(sceneAndDelegateOf: windowScene)
             return createdCoordinator.window
         }
         XCTAssertEqual(parentCoordinator.children.count, 1)
-        XCTAssertNotNil(sceneCoordinator)
-        XCTAssertNotNil(contentCoordinator)
+        XCTAssertEqual(releaseRecord.remainingNames.count, 6)
 
         await closeScene(withSessionIdentifier: sessionIdentifier)
 
         try await waitUntil("the coordinator leaves its parent") { parentCoordinator.children.isEmpty }
-        try await waitUntil("the scene coordinator is released") { sceneCoordinator == nil }
-        try await waitUntil("the window is released") { window == nil }
-        try await waitUntil("the child coordinator is released") { contentCoordinator == nil }
-        try await waitUntil("the content is released") { contentViewController == nil }
+        await waitUntilReleased(releaseRecord)
+    }
+
+    /// The scene delegate, which often retains the coordinator, is retained by the scene.
+    func testCoordinatorLetsGoOfItsSceneOnceThatHasDisconnected() async throws {
+        let releaseRecord = ReleaseRecord()
+        var createdCoordinator: TestSceneCoordinator?
+        try await openScene { windowScene in
+            let sceneCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(UIViewController()))
+            createdCoordinator = sceneCoordinator
+            releaseRecord.add(sceneAndDelegateOf: windowScene)
+            XCTAssertTrue(sceneCoordinator.rootWindowScene === windowScene)
+            XCTAssertTrue(sceneCoordinator.windowScene === windowScene)
+            return sceneCoordinator.window
+        }
+        XCTAssertEqual(releaseRecord.remainingNames.count, 2)
+        let sceneCoordinator = try XCTUnwrap(createdCoordinator)
+
+        await closeScene(withSessionIdentifier: sceneCoordinator.sessionIdentifier)
+
+        try await waitUntil("the coordinator is told") { sceneCoordinator.disconnectionCount > 0 }
+        XCTAssertEqual(sceneCoordinator.sessionIdentifierAtDisconnection, sceneCoordinator.sessionIdentifier)
+        try await waitUntil("the coordinator lets go of its scene") { sceneCoordinator.rootWindowScene == nil }
+        XCTAssertNil(sceneCoordinator.windowScene)
+        // Also while something else keeps the coordinator, and the window with it.
+        await waitUntilReleased(releaseRecord)
+    }
+
+    /// The observer is registered for the scene's address, which another one can get after its release.
+    func testCoordinatorIsToldOnlyOnceThatItsSceneHasDisconnected() async throws {
+        let sceneCoordinator = try await openSceneCoordinator(content: UIViewController())
+        let windowScene = try XCTUnwrap(sceneCoordinator.rootWindowScene)
+        await closeScene(withSessionIdentifier: sceneCoordinator.sessionIdentifier)
+        try await waitUntil("the coordinator is told") { sceneCoordinator.disconnectionCount > 0 }
+
+        NotificationCenter.default.post(name: UIScene.didDisconnectNotification, object: windowScene)
+
+        XCTAssertEqual(sceneCoordinator.disconnectionCount, 1)
+    }
+
+    /// Something still retains the coordinator, a closure for example, and uses it.
+    func testRouteAfterTheSceneHasDisconnectedCompletesWithoutBeingPerformed() async throws {
+        let contentCoordinator = RecordingViewCoordinator()
+        var createdCoordinator: TestSceneCoordinator?
+        try await openScene { windowScene in
+            let sceneCoordinator = TestSceneCoordinator(windowScene: windowScene, initialRoute: nil) { contentCoordinator }
+            createdCoordinator = sceneCoordinator
+            return sceneCoordinator.window
+        }
+        let sceneCoordinator = try XCTUnwrap(createdCoordinator)
+        await closeScene(withSessionIdentifier: sceneCoordinator.sessionIdentifier)
+        try await waitUntil("the coordinator lets go of its scene") { sceneCoordinator.rootWindowScene == nil }
+        var completionCount = 0
+
+        sceneCoordinator.trigger(.content, with: .default) { completionCount += 1 }
+
+        XCTAssertEqual(completionCount, 1)
+        XCTAssertEqual(sceneCoordinator.completedRouteRecord, [.content])
+
+        // Handed over by another coordinator, whose next step must still run.
+        let otherCoordinator = RecordingViewCoordinator()
+        var nextStepCount = 0
+        otherCoordinator.performTransition(.multiple(.route(.content, on: sceneCoordinator), .perform { nextStepCount += 1 })) { completionCount += 1 }
+
+        XCTAssertEqual(nextStepCount, 1)
+        XCTAssertEqual(completionCount, 2)
+        XCTAssertEqual(sceneCoordinator.completedRouteRecord, [.content, .content])
+        XCTAssertTrue(otherCoordinator.children.isEmpty)
+        // Neither shown nor adopted.
+        XCTAssertNil(sceneCoordinator.window.rootViewController)
+        XCTAssertEqual(contentCoordinator.presentationCallbackCount, 0)
+        XCTAssertTrue(sceneCoordinator.children.isEmpty)
+        XCTAssertNil(contentCoordinator.parent)
+        _ = await becomesTrue(within: 0.5) { completionCount > 2 }
+        XCTAssertEqual(completionCount, 2)
     }
 
     /// Also without a parent, a coordinator the application still retains lets go of its children.
@@ -468,7 +536,7 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         // Unlike a full-screen presentation, leaves the view below it alone when it ends.
         closingCoordinator.rootViewController.modalPresentationStyle = .overFullScreen
         try await perform(.present(closingCoordinator), on: sceneCoordinator)
-        let otherWindow = UIWindow(windowScene: sceneCoordinator.rootWindowScene)
+        let otherWindow = UIWindow(windowScene: try XCTUnwrap(sceneCoordinator.rootWindowScene))
         defer {
             otherWindow.isHidden = true
             otherWindow.rootViewController = nil
@@ -515,15 +583,16 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         let parentCoordinator = RecordingViewCoordinator()
         // Only the parent and the scene delegate retain them, as in an application.
         weak var sceneCoordinator: TestSceneCoordinator?
-        weak var window: UIWindow?
-        weak var newViewController: UIViewController?
         weak var closingViewController: UIViewController?
+        let releaseRecord = ReleaseRecord()
         let completionProbe = CompletionProbe()
         let sessionIdentifier = try await openScene { windowScene in
             let createdCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(UIViewController()))
             parentCoordinator.addChild(createdCoordinator)
             sceneCoordinator = createdCoordinator
-            window = createdCoordinator.window
+            releaseRecord.add(createdCoordinator, as: "the scene coordinator")
+            releaseRecord.add(createdCoordinator.window, as: "the window")
+            releaseRecord.add(sceneAndDelegateOf: windowScene)
             return createdCoordinator.window
         }
         try await waitForCompletion("presenting") { completion in
@@ -534,21 +603,19 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
 
         func showDuringADismissal() {
             let createdViewController = UIViewController()
-            newViewController = createdViewController
+            releaseRecord.add(createdViewController, as: "the new content")
             closingViewController?.dismiss(animated: true)
             sceneCoordinator?.performTransition(.show(createdViewController)) { completionProbe.recordCall() }
         }
         showDuringADismissal()
-        XCTAssertNotNil(newViewController)
+        XCTAssertEqual(releaseRecord.remainingNames.count, 5)
         XCTAssertEqual(completionProbe.callCount, 0)
         await closeScene(withSessionIdentifier: sessionIdentifier)
 
         // Every wait of `.show(_:)` has a limit, of about ten seconds at most.
         try await waitUntil("show completes", timeout: 2 * Self.defaultTimeout) { completionProbe.callCount > 0 }
         try await waitUntil("the coordinator leaves its parent") { parentCoordinator.children.isEmpty }
-        try await waitUntil("the scene coordinator is released") { sceneCoordinator == nil }
-        try await waitUntil("the window is released") { window == nil }
-        try await waitUntil("the new content is released") { newViewController == nil }
+        await waitUntilReleased(releaseRecord)
         XCTAssertEqual(completionProbe.callCount, 1)
     }
 
@@ -646,7 +713,7 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
     private func durationOfShowingWhatAnotherWindowPresents(style: UIModalPresentationStyle) async throws -> TimeInterval {
         let sceneCoordinator = try await openSceneCoordinator(content: UIViewController())
         let otherCoordinator = RecordingViewCoordinator()
-        let otherWindow = UIWindow(windowScene: sceneCoordinator.rootWindowScene)
+        let otherWindow = UIWindow(windowScene: try XCTUnwrap(sceneCoordinator.rootWindowScene))
         otherWindow.rootViewController = otherCoordinator.rootViewController
         otherWindow.makeKeyAndVisible()
         defer {
@@ -671,11 +738,12 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
     func testShowUsesTheCoordinatorsWindowWhileAnotherOneIsKey() async throws {
         let sceneCoordinator = try await openSceneCoordinator(content: UIViewController())
         let overlayViewController = UIViewController()
-        let overlayWindow = UIWindow(windowScene: sceneCoordinator.rootWindowScene)
+        let windowScene = try XCTUnwrap(sceneCoordinator.rootWindowScene)
+        let overlayWindow = UIWindow(windowScene: windowScene)
         overlayWindow.windowLevel = .alert
         overlayWindow.rootViewController = overlayViewController
         overlayWindow.makeKeyAndVisible()
-        try await waitUntil("the overlay window is key") { sceneCoordinator.rootWindowScene.keyWindow === overlayWindow }
+        try await waitUntil("the overlay window is key") { windowScene.keyWindow === overlayWindow }
         let newCoordinator = RecordingViewCoordinator()
 
         try await perform(.show(newCoordinator), on: sceneCoordinator)
@@ -795,9 +863,11 @@ private final class TestSceneCoordinator: SceneCoordinator<SceneTestRoute, Scene
     private(set) var disconnectionCount = 0
     private let makeContent: @MainActor () -> any ViewPresentable
 
-    var sessionIdentifier: String {
-        rootWindowScene.session.persistentIdentifier
-    }
+    /// Also there after the scene has disconnected, when `rootWindowScene` is `nil`.
+    let sessionIdentifier: String
+
+    /// The identifier `rootSceneDidDisconnect()` has found through `rootWindowScene`.
+    private(set) var sessionIdentifierAtDisconnection: String?
 
     init(
         windowScene: UIWindowScene,
@@ -806,11 +876,13 @@ private final class TestSceneCoordinator: SceneCoordinator<SceneTestRoute, Scene
         makeContent: @escaping @MainActor () -> any ViewPresentable
     ) {
         self.makeContent = makeContent
+        self.sessionIdentifier = windowScene.session.persistentIdentifier
         super.init(windowScene: windowScene, window: window, initialRoute: initialRoute)
     }
 
     init(windowScene: UIWindowScene, initialTransition: SceneTransition?) {
         self.makeContent = { UIViewController() }
+        self.sessionIdentifier = windowScene.session.persistentIdentifier
         super.init(windowScene: windowScene, initialTransition: initialTransition)
     }
 
@@ -829,6 +901,7 @@ private final class TestSceneCoordinator: SceneCoordinator<SceneTestRoute, Scene
 
     override func rootSceneDidDisconnect() {
         disconnectionCount += 1
+        sessionIdentifierAtDisconnection = rootWindowScene?.session.persistentIdentifier
         super.rootSceneDidDisconnect()
     }
 }

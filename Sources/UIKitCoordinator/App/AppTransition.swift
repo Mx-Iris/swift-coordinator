@@ -66,13 +66,17 @@ extension Transition where Target: UIApplication {
     /// Neither adds the scene's coordinator to the performing one, nor calls its
     /// `presented(from:)`. The transition completes once the system has dealt with the request.
     /// Where scenes cannot be activated, for example on an iPhone, this logs a warning and
-    /// completes.
+    /// completes. So does activating the scene of a coordinator after that has disconnected.
     ///
     /// - Parameter presentable: The scene, or its coordinator.
     ///
     public static func activateScene(_ presentable: any ScenePresentable) -> Self {
         Self { context, completion in
-            let sceneSession = presentable.windowScene.session
+            guard let sceneSession = presentable.windowScene?.session else {
+                logger.warning("Couldn't activate the scene of \(String(describing: presentable), privacy: .public): it has disconnected.")
+                completion()
+                return
+            }
             SceneRequest.perform("activate a scene", completion: completion) { errorHandler in
                 if #available(iOS 17, tvOS 17, *) {
                     context.application.activateSceneSession(for: UISceneSessionActivationRequest(session: sceneSession), errorHandler: errorHandler)
@@ -90,15 +94,22 @@ extension Transition where Target: UIApplication {
     /// The transition completes once the system has dealt with the request. The scene disconnects
     /// after that, on an iPad about a second later, and its `SceneCoordinator` leaves its parent
     /// then. iPadOS can keep a scene that is in the background connected for much longer; activate
-    /// it first to have it closed at once. Closing a scene that has disconnected already completes
-    /// too. Where scenes cannot be closed, for example on an iPhone, this logs a warning and
-    /// completes.
+    /// it first to have it closed at once. Where scenes cannot be closed, for example on an iPhone,
+    /// this logs a warning and completes.
+    ///
+    /// So does closing the scene of a coordinator after that has disconnected. When the user has
+    /// not closed it, its session stays among the application's `openSessions`.
     ///
     /// - Parameter presentable: The scene, or its coordinator.
     ///
     public static func closeScene(_ presentable: any ScenePresentable) -> Self {
         Self { context, completion in
-            SceneRequest.close(presentable.windowScene, in: context.application, completion: completion)
+            guard let windowScene = presentable.windowScene else {
+                logger.warning("Couldn't close the scene of \(String(describing: presentable), privacy: .public): it has disconnected.")
+                completion()
+                return
+            }
+            SceneRequest.close(windowScene, in: context.application, completion: completion)
         }
     }
 }

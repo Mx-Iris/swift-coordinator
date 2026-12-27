@@ -43,7 +43,7 @@ private struct RefusedRequestError: Error {}
 /// Stands for a scene that must not be asked for before a transition is performed.
 @MainActor
 private final class UnavailableScenePresentable: ScenePresentable {
-    var windowScene: UIWindowScene {
+    var windowScene: UIWindowScene? {
         fatalError("There are no scenes outside an application.")
     }
 }
