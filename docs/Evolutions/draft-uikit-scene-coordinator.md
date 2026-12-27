@@ -346,7 +346,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - 四种容器协调器的 `completedRoutes()` 与完成通知不变
    - 验收：Catalyst 包测试与 `TestHost` → 退出码 0，条数不少于 0.1.0 的 181 与 97；iOS、tvOS、visionOS 各编译一次 → 退出码 0
    - 证据：提交 `1fe7cb7`：Catalyst 包测试 → 退出码 0，190 条（原有 181 条加新增 9 条）；`TestHost` → 退出码 0，97 条；iOS、tvOS、visionOS 编译 → 退出码 0，自有代码 0 警告
-2. **`SceneCoordinator` 与 scene 转场（待验证）** —— 改动地图标步骤 2 的各行
+2. **`SceneCoordinator` 与 scene 转场（完成）** —— 改动地图标步骤 2 的各行
    - 依赖：步骤 1
    - 行为：
      - 初始路由在 `init` 返回前执行，窗口已有根控制器并且可见
@@ -362,8 +362,8 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - `.close()` 的 completion 恰好一次，随后协调器离开父节点
      - 同一个 scene 里另有浮层窗口是 key 时，`.show(_:)` 仍改协调器自己的窗口
    - 验收：先写「没激活时不被剪掉」的测试，用激活状态判断的写法跑出失败，再换成断开标记；`TestHost` → 退出码 0
-   - 证据：
-3. **`AppCoordinator` 与打开、激活、关闭（待验证）** —— 改动地图标步骤 3 的各行
+   - 证据：判断改成看激活状态 → 对应测试失败，还原后 `TestHost` 全过；AppKit 端换回修复前的代码 → 接管窗口的 4 条测试失败，修复后全过；释放测试连跑 20 遍 → 100 次全过，故意不放开 scene → 该失败的 2 条失败；`TestHost` 全量（`6e40e36`）→ 退出码 0，146 条，无跳过
+3. **`AppCoordinator` 与打开、激活、关闭（完成）** —— 改动地图标步骤 3 的各行
    - 依赖：步骤 2
    - 行为：
      - `openScene` 之后新 scene 连接，它的 delegate 拿到传入的 `NSUserActivity`
@@ -372,15 +372,15 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - 关闭一个已经断开的 scene 照常收尾
      - 系统既不报错也不释放处理闭包时，10 秒后记警告并恰好收尾一次
    - 验收：`TestHost`（Catalyst，多窗口）→ 退出码 0；最小 app 在 iPhone 模拟器（26.5、27.2）上触发三条路由 → 每条的 completion 都到、app 没退出；在 iPad 模拟器上打开、激活、关闭前台的那个各一次 → 新窗口出现，关闭后 `AppCoordinator` 的子节点减一
-   - 证据：
-4. **Rx 入口与文档（待验证）** —— 改动地图标步骤 4 的各行
+   - 证据：`TestHost` 同步骤 2；最小 app 在 iPhone 模拟器 26.5、27.2 上 → 三条路由都被系统拒绝，各完成一次，app 照常运行；在 iPad 模拟器 27.2 上 → 打开后新窗口出现，激活、关闭前台的那个之后 `AppCoordinator` 的子节点由 2 变 1
+4. **Rx 入口与文档（完成）** —— 改动地图标步骤 4 的各行
    - 依赖：步骤 3
    - 行为：
      - 三种 UIKit 协调器都有同一个 `rx`
      - README 的 UIKit 示例从 scene delegate 写起，能编译
      - 迁移文档写明 XCoordinator 的 `setRoot(for:)` 对应什么
    - 验收：README 示例放进测试 target 编译通过；`RxCoordinatorTests` 在 macOS 与 Catalyst 上 → 退出码 0
-   - 证据：
+   - 证据：README 的 UIKit 示例编进测试 target；`RxCoordinatorTests` 9 条 → macOS、Catalyst 都是退出码 0
 
 C1. **检查点：全平台** —— 依赖：步骤 4
    - 验收：与 0.1.0 相同的七项：macOS 两种 trait 配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告；RV 的 iOS scheme 指向本分支编译 → 退出码 0
@@ -394,7 +394,17 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 
 ## 实测结果
 
-实现后填写。
+最终代码（`6e40e36`，`Sources` 与 `dc43b36` 相同）：
+
+| 配置 | 结果 |
+|---|---|
+| macOS，默认配置 | 退出码 0，XCTest 116 条、Swift Testing 7 条 |
+| macOS，`StateRestoration` | 退出码 0，XCTest 139 条、Swift Testing 7 条 |
+| Mac Catalyst 包测试 | 退出码 0，XCTest 9 条、Swift Testing 196 条 |
+| `TestHost`（Mac Catalyst，有窗口） | 退出码 0，146 条，无跳过 |
+| iOS、tvOS、visionOS 编译 | 退出码 0，自有代码 0 警告 |
+
+没做的：打开、激活、关闭 scene 没在真机上试过；比 iOS 26.5 更早的系统，以及 tvOS、visionOS，只编译、没运行。请求的收尾万一与新系统不同，靠 10 秒兜底。
 
 ## 后续项
 
