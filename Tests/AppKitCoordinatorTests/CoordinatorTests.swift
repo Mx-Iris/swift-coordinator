@@ -488,6 +488,34 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(presentedCoordinator.parent === sceneCoordinator)
     }
 
+    /// The coordinator of a window works with the container in it by naming that, without spelling
+    /// out the type of the transition.
+    func testSceneCoordinatorPerformsTheTransitionsOfTheContainerInItsWindow() {
+        let splitViewController = NSSplitViewController()
+        let sceneCoordinator = TestSceneCoordinator(windowController: OffscreenWindowController())
+        let sidebarCoordinator = TestViewCoordinator()
+        var isHeldWhileTheChainRuns: Bool?
+
+        sceneCoordinator.performTransition(
+            .multiple(
+                .show(splitViewController),
+                // Finished before the sidebar is on screen, where it would be pruned if nothing held it.
+                .perform {
+                    sceneCoordinator.removeChildrenIfNeeded()
+                    isHeldWhileTheChainRuns = sidebarCoordinator.parent === sceneCoordinator
+                },
+                .perform(.insert(sidebarCoordinator, kind: .sidebar, at: 0), on: splitViewController),
+                .perform(.collapseItem(at: 0), on: splitViewController)
+            ),
+            with: TransitionOptions(animated: false)
+        )
+
+        XCTAssertEqual(isHeldWhileTheChainRuns, true)
+        XCTAssertEqual(splitViewController.splitViewItems.map { $0.viewController }, [sidebarCoordinator.rootViewController])
+        XCTAssertEqual(splitViewController.splitViewItems.first?.isCollapsed, true)
+        XCTAssertTrue(sidebarCoordinator.parent === sceneCoordinator)
+    }
+
     /// The scene of that window keeps what it shows, and not the one that performs the transition,
     /// whose window can close much earlier.
     func testShowPerformedOnTheWindowOfAnotherSceneMovesNoCoordinator() {

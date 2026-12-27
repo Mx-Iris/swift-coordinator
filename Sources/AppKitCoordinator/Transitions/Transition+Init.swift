@@ -128,6 +128,28 @@ extension Transition {
         _ transition: TransitionType,
         on target: TransitionType.Target
     ) -> Self {
+        performing(transition, on: target)
+    }
+
+    ///
+    /// Performs `transition` on `target` instead of on what the coordinator performs its
+    /// transitions on.
+    ///
+    /// The same as the method for every kind of transition. Here the compiler takes the type from
+    /// `target`, so the transition can be written without it:
+    ///
+    /// ```swift
+    /// .perform(.collapseItem(at: 0), on: splitViewController)
+    /// ```
+    ///
+    public static func perform<OtherTarget>(_ transition: Transition<OtherTarget>, on target: OtherTarget) -> Self {
+        performing(transition, on: target)
+    }
+
+    private static func performing<TransitionType: TransitionProtocol>(
+        _ transition: TransitionType,
+        on target: TransitionType.Target
+    ) -> Self {
         Self(
             presentables: transition.presentables,
             windowContents: WindowContent.contents(of: transition).map { $0.shown(on: target) }

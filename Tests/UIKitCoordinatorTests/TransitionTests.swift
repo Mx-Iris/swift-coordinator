@@ -180,6 +180,22 @@ struct TransitionTests {
         #expect(completionCount == 1)
     }
 
+    @Test("perform(_:on:) takes the type of the transition from the target")
+    func performInfersTheTypeOfTheTransition() {
+        let navigationController = UINavigationController()
+        let pushedViewController = UIViewController()
+        var completionCount = 0
+
+        BasicViewTransition.multiple(
+            .perform(.set([UIViewController()]), on: navigationController),
+            .perform(.push(pushedViewController), on: navigationController)
+        ).perform(on: UIViewController(), with: TransitionOptions(animated: false)) { completionCount += 1 }
+
+        #expect(navigationController.viewControllers.count == 2)
+        #expect(navigationController.topViewController === pushedViewController)
+        #expect(completionCount == 1)
+    }
+
     @Test("perform(_:on:) runs a transition on a target of another type")
     func performTargetsAnObjectOfAnotherType() {
         let plainTarget = PlainTarget()
