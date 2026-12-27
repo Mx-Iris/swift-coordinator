@@ -61,14 +61,14 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// Whether the parent may drop this coordinator when it prunes its children.
     ///
     /// The parent prunes after each of its transitions, and a scene coordinator also
-    /// detaches itself when its root window closes. Pruning releases the coordinator
-    /// unless something else retains it.
+    /// detaches itself when its root window closes, or on UIKit when its scene disconnects.
+    /// Pruning releases the coordinator unless something else retains it.
     ///
     /// The default is `false`: a coordinator that shows nothing stays until it is
     /// removed explicitly. `ViewCoordinator` returns `true` once its root view
     /// controller is neither presented, presenting, a child, nor in a window.
     /// `SceneCoordinator` returns `true` once its root window is neither visible,
-    /// miniaturized, nor attached as a sheet.
+    /// miniaturized, nor attached as a sheet, or on UIKit once its scene has disconnected.
     ///
     /// A coordinator that a transition in progress is about to show is kept whatever
     /// this returns, until that transition completes.
@@ -202,8 +202,8 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// Removes every child whose `isRemovableFromParent` is `true`, except those that are
     /// held, for example because a transition in progress is about to show them.
     ///
-    /// Coordinators call this when each of their transitions completes, and a scene
-    /// coordinator also calls it when its root window closes.
+    /// Coordinators call this when each of their transitions completes, and on AppKit a
+    /// scene coordinator also calls it when its root window closes.
     ///
     public func removeChildrenIfNeeded() {
         var retainedChildren: [CoordinatorNode] = []

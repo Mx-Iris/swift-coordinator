@@ -1,7 +1,16 @@
 import UIKit
 
-/// Shows one empty window. Tests add their own windows to the same scene.
+/// Shows one empty window in the scene the app starts with. Tests add their own windows to it, and
+/// decide what is in the scenes they open.
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    /// Called for the next scene that connects, once, instead of showing an empty window. Returns
+    /// the window for the delegate to keep, as the scene delegate of an app does. A test sets it
+    /// right before it opens a scene.
+    static var connectionHandler: (@MainActor (_ windowScene: UIWindowScene, _ connectionOptions: UIScene.ConnectionOptions) -> UIWindow?)?
+
+    /// The scene the app has started with. Never one that a test has opened.
+    private(set) static weak var hostWindowScene: UIWindowScene?
+
     var window: UIWindow?
 
     func scene(
@@ -19,9 +28,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         windowScene.titlebar?.titleVisibility = .hidden
         #endif
 
+        if let connectionHandler = Self.connectionHandler {
+            Self.connectionHandler = nil
+            window = connectionHandler(windowScene, connectionOptions)
+            return
+        }
+
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
         self.window = window
+        // The system can also bring back a scene that an earlier run has left open.
+        if Self.hostWindowScene == nil {
+            Self.hostWindowScene = windowScene
+        }
     }
 }

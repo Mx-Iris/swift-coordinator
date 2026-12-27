@@ -70,7 +70,7 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 
 - 在 scene delegate 收到 scene 时建立，持有这个 scene 和它的 `UIWindow`。窗口默认由库创建；app 要用自己的窗口子类、或在显示前先配置窗口，就传进来。
 - 初始路由在 `init` 里同步执行，窗口第一次显示时已有内容。
-- `.show(_:)` 把内容设成窗口的根并让窗口可见，名字与 AppKit 端一致，规则沿用 `setRoot(for:)`：先关掉旧内容弹出的东西，再送 `presented(from:)`。
+- `.show(_:)` 把内容设成窗口的根并让窗口可见，名字与 AppKit 端一致，规则沿用 `setRoot(for:)`：旧内容弹出的东西一并关掉，新内容收到 `presented(from:)`；全部关完才算结束。
 - `present`、`presentOnRoot`、`dismiss`、`dismissToRoot` 也能直接用，作用在窗口的根控制器上；窗口还没有根时记警告并收尾。
 - `.close()` 请求系统关闭这个 scene。
 
@@ -118,11 +118,13 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 | `Sources/UIKitCoordinator/Protocols/ScenePresentable.swift` · `ScenePresentable` | 新增 | `windowScene`；`UIWindowScene` 与 `SceneCoordinator` 遵循 | `activateScene`、`closeScene` 的参数 | 2 |
 | `Sources/UIKitCoordinator/Coordinators/SceneCoordinator.swift` | 新增 | 见详细设计 | 管一个 scene | 2 |
 | `Sources/UIKitCoordinator/Scene/SceneTransition.swift` | 新增 | `show`、`present` 一族、`close` | 同上 | 2 |
+| `Sources/UIKitCoordinator/Scene/SceneRequest.swift` | 新增 | 打开、激活、关闭请求的收尾 | 三种请求共用 | 2 |
+| `Sources/UIKitCoordinator/Protocols/ViewPresentable.swift` | 改 | `setRoot(for:)` 多一个带 completion 的内部版本 | `.show(_:)` 要等旧内容关完 | 2 |
 | `Sources/UIKitCoordinator/Scene/UIWindowScene+CoordinatorWindow.swift` | 新增 | 从 scene 找到协调器的窗口 | 转场只拿得到 scene | 2 |
 | `Sources/UIKitCoordinator/Coordinators/AppCoordinator.swift` | 新增 | 见详细设计 | 管多个 scene | 3 |
 | `Sources/UIKitCoordinator/App/AppTransition.swift` | 新增 | `openScene`、`activateScene`、`closeScene` 与请求的收尾 | 同上 | 3 |
 | `Sources/RxCoordinator/Router+Rx.swift` | 改 | UIKit 的 `rx` 入口从 `ViewCoordinator` 移到 `Coordinator` | 三种协调器都有 `rx`，两端写法合一 | 4 |
-| `TestHost/TestHost/SceneDelegate.swift`、`TestHost.xcodeproj` | 改 | 打开多窗口；测试可以接管新连接的 scene | 测开、关、断开 | 2、3 |
+| `TestHost/TestHost/SceneDelegate.swift` | 改 | 测试可以接管新连接的 scene；多窗口本来就开着 | 测开、关、断开 | 2、3 |
 | `TestHost/UIKitCoordinatorHostedTests/{Scene,App}CoordinatorHostedTests.swift` | 新增 | 需要真 scene 的行为 | 没有 scene 造不出 `SceneCoordinator` | 2、3 |
 | `Tests/UIKitCoordinatorTests/TransitionTests.swift` | 改 | 旧参数名仍能编译；`multiple`、`perform` 对任意对象可用 | 守住兼容 | 1 |
 | `README.md`、`docs/MigratingToSwiftCoordinator.md`、`CLAUDE.md` | 改 | UIKit 起步示例改用 `SceneCoordinator`；从 XCoordinator 迁来的窗口写法；新约束 | 文档 | 4 |
@@ -329,14 +331,14 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - 四种容器协调器的 `completedRoutes()` 与完成通知不变
    - 验收：Catalyst 包测试与 `TestHost` → 退出码 0，条数不少于 0.1.0 的 181 与 97；iOS、tvOS、visionOS 各编译一次 → 退出码 0
    - 证据：
-2. **`SceneCoordinator` 与 scene 转场** —— 改动地图标步骤 2 的各行
+2. **`SceneCoordinator` 与 scene 转场（待验证）** —— 改动地图标步骤 2 的各行
    - 依赖：步骤 1
    - 行为：
      - 初始路由在 `init` 返回前执行，窗口已有根控制器并且可见
      - scene 还没激活时，协调器不会被父协调器剪掉
      - scene 断开后，协调器离开父节点，它和窗口、子协调器都被释放
      - 断开时正被父协调器的转场持有，等那次转场结束再离开
-     - `.show(_:)` 换内容前先关掉旧内容弹出的东西，新内容收到 `presented(from:)`
+     - `.show(_:)` 结束时，旧内容弹出的东西已经关掉，新内容收到过 `presented(from:)`
      - 窗口没有根时 `present` 记警告，completion 照常到来
      - 传入自己的窗口时用它，不另建
      - `.close()` 的 completion 恰好一次，随后协调器离开父节点

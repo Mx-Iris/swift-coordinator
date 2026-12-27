@@ -22,6 +22,10 @@ final class EventLog {
 @MainActor
 final class RecordingViewCoordinator: ViewCoordinator<HostedTestRoute, BasicViewTransition> {
     private(set) var presentationCallbackCount = 0
+
+    /// Weak, so that a coordinator shown in a window does not keep that window alive.
+    private(set) weak var lastPresentationContext: AnyObject?
+
     var onPresented: () -> Void = {}
 
     init(rootViewController: UIViewController = UIViewController()) {
@@ -37,6 +41,7 @@ final class RecordingViewCoordinator: ViewCoordinator<HostedTestRoute, BasicView
 
     override func presented(from presentable: (any Presentable)?) {
         presentationCallbackCount += 1
+        lastPresentationContext = presentable.map { $0 as AnyObject }
         onPresented()
     }
 }

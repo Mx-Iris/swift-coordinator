@@ -1,12 +1,14 @@
 // Not a product of the package; imported for `CompletionGuard.violationHandler`.
 @preconcurrency @testable import CoordinatorSupport
+@testable import TestHost
 import UIKit
 import UIKitCoordinator
 import XCTest
 
 /// Base class for tests that need a window on screen.
 ///
-/// Windows made with `makeVisibleWindow(rootViewController:)` are torn down after each test.
+/// Windows made with `makeVisibleWindow(rootViewController:)` are torn down after each test, and
+/// scenes opened with `openScene(connecting:)` are closed.
 /// Every wait has a deadline: a completion that never comes fails the test instead of hanging
 /// the run, which matters because `xcodebuild` has no time limit of its own.
 ///
@@ -22,6 +24,10 @@ class HostedTestCase: XCTestCase {
 
     private var testWindows: [UIWindow] = []
 
+    /// The sessions of the scenes opened so far. Not the scenes or sessions themselves, which
+    /// would keep what a test expects to be released.
+    private var openedSceneSessionIdentifiers: Set<String> = []
+
     override func setUp() async throws {
         CompletionGuard.violationHandler = { violation, transitionDescription in
             XCTFail("\(violation) in \(transitionDescription)")
@@ -30,6 +36,7 @@ class HostedTestCase: XCTestCase {
 
     override func tearDown() async throws {
         await closeTestWindows()
+        await closeOpenedScenes()
     }
 
     // MARK: Windows
@@ -56,12 +63,11 @@ class HostedTestCase: XCTestCase {
         testWindows.removeAll()
     }
 
-    /// The scene of the host app. Tests can start before it has connected, so this waits for it.
+    /// The scene the host app has started with, also while a test has others open. Tests can start
+    /// before it has connected, so this waits for it.
     func hostWindowScene(file: StaticString = #filePath, line: UInt = #line) async throws -> UIWindowScene {
         func connectedWindowScene() -> UIWindowScene? {
-            UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .first { $0.activationState != .unattached }
+            SceneDelegate.hostWindowScene.flatMap { $0.activationState != .unattached ? $0 : nil }
         }
         try await waitUntil("the host app has a window scene", file: file, line: line) {
             connectedWindowScene() != nil
@@ -116,12 +122,89 @@ class HostedTestCase: XCTestCase {
         XCTAssertEqual(viewController.traitCollection.horizontalSizeClass, horizontalSizeClass, file: file, line: line)
     }
 
+    // MARK: Scenes
+
+    ///
+    /// Opens another scene and calls `connectionHandler` where an app creates its scene
+    /// coordinator, in the scene delegate's `scene(_:willConnectTo:options:)`. Returns once the
+    /// scene is attached. It is closed after the test.
+    ///
+    /// The scene delegate retains the window that `connectionHandler` returns, and nothing else.
+    ///
+    /// Returns the identifier of the scene's session instead of the scene, because a reference to
+    /// the scene could keep its windows alive.
+    ///
+    @discardableResult
+    @nonobjc func openScene(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        connecting connectionHandler: @escaping @MainActor (UIWindowScene) -> UIWindow?
+    ) async throws -> String {
+        // Not before the scene the app starts with, which would be taken for this one.
+        _ = try await hostWindowScene(file: file, line: line)
+        var openedSessionIdentifier: String?
+        var requestError: (any Error)?
+        SceneDelegate.connectionHandler = { windowScene, _ in
+            let sessionIdentifier = windowScene.session.persistentIdentifier
+            openedSessionIdentifier = sessionIdentifier
+            self.openedSceneSessionIdentifiers.insert(sessionIdentifier)
+            return connectionHandler(windowScene)
+        }
+        defer { SceneDelegate.connectionHandler = nil }
+
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { error in
+            requestError = error
+        }
+        try await waitUntil("the scene connects, or the system refuses to open one", file: file, line: line) {
+            openedSessionIdentifier != nil || requestError != nil
+        }
+        XCTAssertNil(requestError, "The system refused to open a scene", file: file, line: line)
+        let sessionIdentifier = try XCTUnwrap(openedSessionIdentifier, file: file, line: line)
+        try await waitUntil("the opened scene is attached", file: file, line: line) {
+            guard let windowScene = self.connectedWindowScene(withSessionIdentifier: sessionIdentifier) else { return false }
+            return windowScene.activationState != .unattached
+        }
+        return sessionIdentifier
+    }
+
+    /// Closes a scene without the library, and returns once it has disconnected.
+    func closeScene(
+        withSessionIdentifier sessionIdentifier: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        requestDestruction(ofSessionWithIdentifier: sessionIdentifier)
+        let isDisconnected = await becomesTrue(within: Self.defaultTimeout) {
+            self.connectedWindowScene(withSessionIdentifier: sessionIdentifier) == nil
+        }
+        XCTAssertTrue(isDisconnected, "An opened scene is still connected", file: file, line: line)
+        openedSceneSessionIdentifiers.remove(sessionIdentifier)
+    }
+
+    /// Not part of the asynchronous method, which could keep the session until it returns.
+    private func requestDestruction(ofSessionWithIdentifier sessionIdentifier: String) {
+        guard let session = connectedWindowScene(withSessionIdentifier: sessionIdentifier)?.session else { return }
+        UIApplication.shared.requestSceneSessionDestruction(session, options: nil, errorHandler: nil)
+    }
+
+    func connectedWindowScene(withSessionIdentifier sessionIdentifier: String) -> UIWindowScene? {
+        UIApplication.shared.connectedScenes
+            .first { $0.session.persistentIdentifier == sessionIdentifier } as? UIWindowScene
+    }
+
+    private func closeOpenedScenes() async {
+        for sessionIdentifier in openedSceneSessionIdentifiers {
+            await closeScene(withSessionIdentifier: sessionIdentifier)
+        }
+        openedSceneSessionIdentifiers.removeAll()
+    }
+
     // MARK: Performing transitions
 
     /// Performs `transition` and waits for its completion.
     @nonobjc func perform<Route: Routable, Transition: TransitionProtocol>(
         _ transition: Transition,
-        on coordinator: ViewCoordinator<Route, Transition>,
+        on coordinator: Coordinator<Route, Transition>,
         animated: Bool = true,
         file: StaticString = #filePath,
         line: UInt = #line

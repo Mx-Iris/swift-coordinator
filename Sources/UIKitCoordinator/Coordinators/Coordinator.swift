@@ -7,9 +7,9 @@ import CoordinatorSupport
 /// The base class of every UIKit coordinator: it turns routes into transitions and performs
 /// them.
 ///
-/// Subclass `ViewCoordinator`, or one of its subclasses, instead of this class. What a
-/// coordinator performs its transitions on is up to them, so the initializer here is not
-/// public.
+/// Subclass `ViewCoordinator`, one of its subclasses, or `SceneCoordinator` instead of this
+/// class. What a coordinator performs its transitions on is up to them, so the initializer
+/// here is not public.
 ///
 @MainActor
 open class Coordinator<Route: Routable, Transition: TransitionProtocol>: CoordinatorNode, Coordinating, PresentationObserving {
@@ -74,8 +74,9 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
 
     ///
     /// Performs `transition` on the object the coordinator works on: for a `ViewCoordinator`,
-    /// its root view controller. Once it has finished, prunes the children of this coordinator
-    /// and of every coordinator above it, then calls `completion`.
+    /// its root view controller, for a `SceneCoordinator` its window scene. Once it has finished,
+    /// prunes the children of this coordinator and of every coordinator above it, then calls
+    /// `completion`.
     ///
     open func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         let childHold = holdChildren(of: transition.presentables)
