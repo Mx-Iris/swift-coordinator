@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - UIKit 端的 SceneCoordinator 与 AppCoordinator</title>
+<title>0005 - UIKit 端的 SceneCoordinator 与 AppCoordinator</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,13 +177,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> UIKit 端的 SceneCoordinator 与 AppCoordinator</h1>
+  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">0005</span></p>
+  <h1><span class="proposal-number">0005</span> UIKit 端的 SceneCoordinator 与 AppCoordinator</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-27</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-uikit-scene-coordinator.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0005-uikit-scene-coordinator.md</code></dd></div>
   </dl>
 </header>
 
@@ -379,7 +379,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <tr><td class="numeric">2</td><td><code>SceneCoordinator</code> 与 scene 转场（完成）</td><td>步骤 1</td><td>初始路由在 <code>init</code> 返回前执行，窗口已有根控制器并且可见；scene 还没激活时，协调器不会被父协调器剪掉；scene 断开后，协调器离开父节点，它和窗口、子协调器都被释放；协调器由 scene delegate 持有时也一样；scene 断开后再触发的路由照常完成一次，不展示、不收养；断开时正被父协调器的转场持有，等那次转场结束再离开；<code>.show(_:)</code> 结束时，旧内容弹出的东西已经关掉，新内容收到过 <code>presented(from:)</code>；旧内容弹出的流程经 <code>.show(_:)</code> 接管窗口后，它的协调器归 scene 协调器，不随旧内容被剪掉（两端）；接管窗口的流程在 <code>presented(from:)</code> 里弹出的界面留得住；窗口没有根时 <code>present</code> 记警告，completion 照常到来；传入自己的窗口时用它，不另建；<code>.close()</code> 的 completion 恰好一次，随后协调器离开父节点；同一个 scene 里另有浮层窗口是 key 时，<code>.show(_:)</code> 仍改协调器自己的窗口</td><td>先写「没激活时不被剪掉」的测试，用激活状态判断的写法跑出失败，再换成断开标记；<code>TestHost</code> → 退出码 0</td><td>判断改成看激活状态 → 对应测试失败，还原后 <code>TestHost</code> 全过；AppKit 端换回修复前的代码 → 接管窗口的 4 条测试失败，修复后全过；释放测试连跑 20 遍 → 100 次全过，故意不放开 scene → 该失败的 2 条失败；<code>TestHost</code> 全量（<code>6e40e36</code>）→ 退出码 0，146 条，无跳过</td></tr>
 <tr><td class="numeric">3</td><td><code>AppCoordinator</code> 与打开、激活、关闭（完成）</td><td>步骤 2</td><td><code>openScene</code> 之后新 scene 连接，它的 delegate 拿到传入的 <code>NSUserActivity</code>；<code>activateScene</code>、<code>closeScene</code> 作用在指定的 scene 上，别的不受影响；不支持多窗口的设备上，三者都记警告，<code>.multiple</code> 的下一步照常执行；关闭一个已经断开的 scene 照常收尾；系统既不报错也不释放处理闭包时，10 秒后记警告并恰好收尾一次</td><td><code>TestHost</code>（Catalyst，多窗口）→ 退出码 0；最小 app 在 iPhone 模拟器（26.5、27.2）上触发三条路由 → 每条的 completion 都到、app 没退出；在 iPad 模拟器上打开、激活、关闭前台的那个各一次 → 新窗口出现，关闭后 <code>AppCoordinator</code> 的子节点减一</td><td><code>TestHost</code> 同步骤 2；最小 app 在 iPhone 模拟器 26.5、27.2 上 → 三条路由都被系统拒绝，各完成一次，app 照常运行；在 iPad 模拟器 27.2 上 → 打开后新窗口出现，激活、关闭前台的那个之后 <code>AppCoordinator</code> 的子节点由 2 变 1</td></tr>
 <tr><td class="numeric">4</td><td>Rx 入口与文档（完成）</td><td>步骤 3</td><td>三种 UIKit 协调器都有同一个 <code>rx</code>；README 的 UIKit 示例从 scene delegate 写起，能编译；迁移文档写明 XCoordinator 的 <code>setRoot(for:)</code> 对应什么</td><td>README 示例放进测试 target 编译通过；<code>RxCoordinatorTests</code> 在 macOS 与 Catalyst 上 → 退出码 0</td><td>README 的 UIKit 示例编进测试 target；<code>RxCoordinatorTests</code> 9 条 → macOS、Catalyst 都是退出码 0</td></tr>
-<tr><td class="numeric">C1</td><td>全平台</td><td>步骤 4</td><td>—</td><td>与 0.1.0 相同的七项：macOS 两种 trait 配置、Catalyst 包测试、<code>TestHost</code>、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告；RV 的 iOS scheme 指向本分支编译 → 退出码 0</td><td>—</td></tr>
+<tr><td class="numeric">C1</td><td>全平台（完成）</td><td>步骤 4</td><td>—</td><td>与 0.1.0 相同的七项：macOS 两种 trait 配置、Catalyst 包测试、<code>TestHost</code>、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告；RV 的 iOS scheme 指向本分支编译 → 退出码 0</td><td>macOS 两种配置、Catalyst 包测试、<code>TestHost</code>、iOS、tvOS、visionOS 七项 → 退出码全为 0，自有代码 0 警告，条数见「实测结果」；RV 的 iOS scheme 指向本分支 → 退出码 0，只多一条弃用警告（<code>927f447</code>，<code>Sources</code> 与最终代码相同）</td></tr>
 <tr><td class="numeric">5</td><td>发布 0.2.0</td><td>C1，用户确认发布说明</td><td>RV 能按版本拉取</td><td>空目录新建一个依赖 <code>from: "0.2.0"</code> 的包，声明一个 <code>SceneCoordinator</code> 子类并编译 → 退出码 0</td><td>—</td></tr>
 </tbody>
 </table>
@@ -618,7 +618,7 @@ final class LibrarySceneCoordinator: SceneCoordinator&lt;SceneRoute, SceneTransi
 <section id="log">
 <h2>决策日志</h2>
 <details>
-<summary>17 条</summary>
+<summary>18 条</summary>
 <div class="details-body">
 <div class="table-wrap">
 <table>
@@ -641,6 +641,7 @@ final class LibrarySceneCoordinator: SceneCoordinator&lt;SceneRoute, SceneTransi
 <tr><td class="numeric">2026-12-27</td><td>断开后放开 scene</td><td>发布前的窗口测试与对照程序查出单窗口写法成环、永不释放；三轮自审没看出来。<code>rootWindowScene</code> 因此是可选值。这处修复在自审之后，由释放测试与对照程序把关</td></tr>
 <tr><td class="numeric">2026-12-27</td><td>接管窗口的内容就位后才通知</td><td>窗口测试查出：呈现还没结束就通知，它在回调里弹出的界面会被系统一起关掉。UIKit 端 <code>setRoot(for:)</code> 在这种情形下不再同步通知，写进迁移文档</td></tr>
 <tr><td class="numeric">2026-12-27</td><td>释放测试改成同步，自己转主循环</td><td>内存快照查明 Mac Catalyst 上有两样系统的东西把关掉的窗口留到测试结束：自动释放池（异步测试清不掉）与 <code>NSApplication</code> 的当前事件。引用树里没有本库的对象，正常 app 不受影响。否了「在窗口收到事件前就关闭」：连跑 60 次有 6 次赶不上；也否了只替换当前事件：仍全部失败</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>Implemented</td><td>用户确认发布说明，随 0.2.0 合进 <code>main</code>，取号 0005。配套文档是 README 与迁移指南；没有新术语要登记</td></tr>
 </tbody>
 </table>
 </div>

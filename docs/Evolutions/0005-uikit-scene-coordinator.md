@@ -1,13 +1,13 @@
-# Draft - UIKit 端的 SceneCoordinator 与 AppCoordinator
+# 0005 - UIKit 端的 SceneCoordinator 与 AppCoordinator
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-27
 - **最后更新**: 2026-12-27
 - **所属愿景**: 无
 - **关联提案**: 前序：[swift-coordinator：AppKit 与 UIKit 共用的协调器库](0004-swift-coordinator.md)。RuntimeViewer（下称 RV）改用新类型的提案排在本提案发布 0.2.0 之后，另行起草
 - **实现分支 / PR**: `feature/uikit-scene-coordinator`
-- **配套文档**: README、`docs/MigratingToSwiftCoordinator.md` 的对应小节
+- **配套文档**: [README](../../README.md)、[迁移指南](../MigratingToSwiftCoordinator.md)、[审查裁决清单](../ReviewAdjudications.md)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -382,9 +382,9 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
    - 验收：README 示例放进测试 target 编译通过；`RxCoordinatorTests` 在 macOS 与 Catalyst 上 → 退出码 0
    - 证据：README 的 UIKit 示例编进测试 target；`RxCoordinatorTests` 9 条 → macOS、Catalyst 都是退出码 0
 
-C1. **检查点：全平台** —— 依赖：步骤 4
+C1. **检查点：全平台（完成）** —— 依赖：步骤 4
    - 验收：与 0.1.0 相同的七项：macOS 两种 trait 配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告；RV 的 iOS scheme 指向本分支编译 → 退出码 0
-   - 证据：
+   - 证据：macOS 两种配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 七项 → 退出码全为 0，自有代码 0 警告，条数见「实测结果」；RV 的 iOS scheme 指向本分支 → 退出码 0，只多一条弃用警告（`927f447`，`Sources` 与最终代码相同）
 
 5. **发布 0.2.0** —— 无代码改动，README 的依赖版本已改成 0.2.0
    - 依赖：C1，用户确认发布说明
@@ -434,3 +434,4 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 | 2026-12-27 | 断开后放开 scene | 发布前的窗口测试与对照程序查出单窗口写法成环、永不释放；三轮自审没看出来。`rootWindowScene` 因此是可选值。这处修复在自审之后，由释放测试与对照程序把关 |
 | 2026-12-27 | 接管窗口的内容就位后才通知 | 窗口测试查出：呈现还没结束就通知，它在回调里弹出的界面会被系统一起关掉。UIKit 端 `setRoot(for:)` 在这种情形下不再同步通知，写进迁移文档 |
 | 2026-12-27 | 释放测试改成同步，自己转主循环 | 内存快照查明 Mac Catalyst 上有两样系统的东西把关掉的窗口留到测试结束：自动释放池（异步测试清不掉）与 `NSApplication` 的当前事件。引用树里没有本库的对象，正常 app 不受影响。否了「在窗口收到事件前就关闭」：连跑 60 次有 6 次赶不上；也否了只替换当前事件：仍全部失败 |
+| 2026-12-27 | Implemented | 用户确认发布说明，随 0.2.0 合进 `main`，取号 0005。配套文档是 README 与迁移指南；没有新术语要登记 |

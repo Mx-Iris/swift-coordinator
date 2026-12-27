@@ -223,6 +223,6 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 - `docs/ReviewAdjudications.md` — review findings that were decided against, with the reasons. Read it before a review and do not report them again.
 - `docs/StateRestorationAndDocumentPlan.md` — early notes on state restoration, superseded by proposal 0001, and on `NSDocument` integration, not implemented.
 - `docs/architecture-review-2026-06-11.md` — the review the AppKit side's design goes back to.
-- `docs/Evolutions/` — proposals for changes headed to `main`, with an index in `README.md`. 0001 to 0003 were written for CocoaCoordinator and use its names; `0004-swift-coordinator.md` covers the move to this library.
+- `docs/Evolutions/` — proposals for changes headed to `main`, with an index in `README.md`. 0001 to 0003 were written for CocoaCoordinator and use its names; `0004-swift-coordinator.md` covers the move to this library, `0005-uikit-scene-coordinator.md` the scene and application coordinators on UIKit.
 
 Everything in `docs/` except the migration guide is internal and written in Chinese.
