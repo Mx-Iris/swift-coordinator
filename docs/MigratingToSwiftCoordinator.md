@@ -44,11 +44,14 @@ Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everyt
 - **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children; before, it was in the `children` of both. A transition does not move a coordinator that has a parent already, and `.route(_:on:)` no longer adds what the route shows to the coordinator performing it, only to the one it hands over to.
 - **Routes are not isolated to the main actor.** `Routable` requires only `Sendable`, so the `Equatable` and `Codable` conformances of a route work on any thread.
 - **Completion handlers are isolated to the main actor.** `PresentationHandler` is `@MainActor () -> Void`.
+- **`trigger` keeps the coordinator alive until the transition has ended.** When its last owner lets go of it in the meantime, for example because it closes itself, the completion and `completeTransition(for:)` are now called all the same. Before, neither was.
 - **Saved window state is not carried over.** With the `StateRestoration` trait, the names in the archive have changed. Windows saved by a version of your app built with CocoaCoordinator are not restored on the first launch after the update.
 
 ## From XCoordinator
 
-The table refers to the unreleased 3.0 of XCoordinator. In 2.x some of the old names differ, for example `StrongRouter`, `WeakRouter` and `UnownedRouter`, which `any Router<Route>` with `weak` or `unowned` replaces.
+The UIKit code is adapted from commit `1d35f8b` of [MxIris-Library-Forks/XCoordinator](https://github.com/MxIris-Library-Forks/XCoordinator), a fork of the unreleased 3.0 of [QuickBirdEng/XCoordinator](https://github.com/QuickBirdEng/XCoordinator).
+
+The table refers to that unreleased 3.0. In 2.x some of the old names differ, for example `StrongRouter`, `WeakRouter` and `UnownedRouter`, which `any Router<Route>` with `weak` or `unowned` replaces.
 
 ### Names
 
@@ -78,6 +81,7 @@ The table refers to the unreleased 3.0 of XCoordinator. In 2.x some of the old n
 | `extension Transition where RootViewController: …` | `extension Transition where ViewController: …` |
 | `Transition(presentables: [], animationInUse: nil) { rootViewController, options, completion in … completion?() }` | `Transition { context, completion in … completion() }`, with `context.viewController` and `context.options` |
 | `animationInUse:` | `animation:` |
+| `ViewCoordinator(rootViewController:)` without an initial route | `ViewCoordinator(rootViewController:initialRoute: nil)`. `initialRoute` has no default value any more |
 | `.select(index:)` | `.selectItem(at:)` |
 | `TabBarCoordinator(tabs:select:)` with an `Int` | `TabBarCoordinator(tabs:selectItemAt:)` |
 | `PageCoordinator(pages:…)` with the default `rootViewController` | Unchanged: the initializer that takes a `transitionStyle` creates the page view controller. The initializer that takes a `rootViewController` has no default for it any more |

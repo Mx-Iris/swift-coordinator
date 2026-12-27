@@ -89,10 +89,12 @@ extension Transition {
     /// Shows a presentable the way the surrounding container does
     /// (`UIViewController.show(_:sender:)`): a navigation controller pushes it, for example.
     /// Without a container that handles it, the presentable is presented as with
-    /// `present(_:animation:)`.
+    /// `present(_:animation:)`. That includes a navigation controller shown from inside another
+    /// one, which does not push it, and most of what a collapsed split view controller is asked
+    /// to show.
     ///
-    /// Showing what is already on the stack of the navigation controller that would push it logs
-    /// a warning and completes, without the presentation callback.
+    /// Showing what is already on the stack of the navigation controller that would push it, or
+    /// presented already, logs a warning and completes, without the presentation callback.
     ///
     public static func show(_ presentable: any ViewPresentable) -> Self {
         show(presentable, action: #selector(UIViewController.show(_:sender:))) { hostViewController, shownViewController in
@@ -105,6 +107,10 @@ extension Transition {
     /// (`UIViewController.showDetailViewController(_:sender:)`): a split view controller puts
     /// it in its detail column, for example. Without a container that handles it, the
     /// presentable is presented as with `present(_:animation:)`.
+    ///
+    /// Collapsed and without a column style, a split view controller has its primary view
+    /// controller show the presentable. What `show(_:)` says about presentables that are shown
+    /// already applies then.
     ///
     public static func showDetail(_ presentable: any ViewPresentable) -> Self {
         show(presentable, action: #selector(UIViewController.showDetailViewController(_:sender:))) { hostViewController, shownViewController in
@@ -119,57 +125,128 @@ extension Transition {
     ) -> Self {
         Self(presentables: [presentable]) { context, completion in
             let hostViewController = context.viewController
-            // No target means UIKit would present, without a completion handler to tell
-            // when, or whether, it did.
-            guard let containerViewController = hostViewController.targetViewController(forAction: action, sender: nil) else {
-                hostViewController.presentForTransition(presentable, animation: nil, onRoot: false, animated: context.options.animated, completion: completion)
-                return
-            }
             let shownViewController = presentable.viewController
-            // UIKit raises an exception instead.
-            if let navigationController = containerViewController as? UINavigationController, navigationController.viewControllers.contains(shownViewController) {
-                logger.warning("Couldn't show \(String(describing: shownViewController), privacy: .public): it is already on the navigation stack.")
-                completion()
+            let performShow: @MainActor () -> Void = {
+                show(presentable, action: action, on: hostViewController, animated: context.options.animated, completion: completion) {
+                    performAction(hostViewController, shownViewController)
+                }
+            }
+            guard let navigationController = hostViewController.showingContainer(for: shownViewController, action: action)?.viewController as? UINavigationController else {
+                performShow()
                 return
             }
-            let isInPlace: @MainActor () -> Bool = { containerViewController.hasShown(shownViewController) }
-            // Outside a window UIKit would put off an animated change, and those after it.
-            let isAnimated = context.options.animated && hostViewController.viewIfLoaded?.window != nil
-            let navigationController = containerViewController as? UINavigationController
-            let endChange = navigationController?.prepareForChange(showing: shownViewController, isAnimated: isAnimated)
-            ContainerChange.perform(
-                in: containerViewController,
-                showing: shownViewController,
-                isAnimated: isAnimated,
-                isInPlace: isInPlace,
-                completion: {
-                    endChange?()
-                    // An interactive push that was cancelled has shown nothing.
-                    if isInPlace() {
-                        if let splitViewController = containerViewController as? UISplitViewController {
-                            splitViewController.columnContents.update(with: presentable, shownIn: splitViewController)
-                        }
-                        presentable.notifyPresented(from: hostViewController)
-                    }
-                    completion()
-                },
-                change: {
-                    if isAnimated {
-                        performAction(hostViewController, shownViewController)
-                    } else {
-                        // These methods take no `animated` argument; containers ask UIView
-                        // instead.
-                        UIView.performWithoutAnimation {
-                            performAction(hostViewController, shownViewController)
-                        }
-                    }
-                }
-            )
+            // Which container it is, and what is on its stack, is found out again then.
+            ContainerChange.performAfterPostponedChanges(in: navigationController, performShow)
         }
+    }
+
+    private static func show(
+        _ presentable: any ViewPresentable,
+        action: Selector,
+        on hostViewController: UIViewController,
+        animated: Bool,
+        completion: @escaping PresentationHandler,
+        performAction: () -> Void
+    ) {
+        let shownViewController = presentable.viewController
+        // No container means UIKit would present, without a completion handler to tell when, or
+        // whether, it did.
+        guard let showingContainer = hostViewController.showingContainer(for: shownViewController, action: action) else {
+            hostViewController.presentForTransition(presentable, animation: nil, onRoot: false, animated: animated, completion: completion)
+            return
+        }
+        let containerViewController = showingContainer.viewController
+        // UIKit raises an exception instead.
+        guard !containerViewController.isAlreadyShowing(shownViewController) else {
+            logger.warning("Couldn't show \(String(describing: shownViewController), privacy: .public): it is already on the navigation stack, or presented.")
+            completion()
+            return
+        }
+        let isInPlace: @MainActor () -> Bool = { containerViewController.hasShown(shownViewController) }
+        // Outside a window UIKit would put off an animated change, and those after it.
+        let isAnimated = animated && hostViewController.viewIfLoaded?.window != nil
+        let endChange = (containerViewController as? UINavigationController)?.prepareForChange(showing: shownViewController, isAnimated: isAnimated)
+        ContainerChange.perform(
+            in: containerViewController,
+            showing: shownViewController,
+            isAnimated: isAnimated,
+            isInPlace: isInPlace,
+            completion: {
+                endChange?()
+                // An interactive push that was cancelled has shown nothing.
+                if isInPlace() {
+                    if let splitViewController = showingContainer.splitViewController {
+                        splitViewController.columnContents.update(with: presentable, shownIn: splitViewController)
+                    }
+                    presentable.notifyPresented(from: hostViewController)
+                }
+                completion()
+            },
+            change: {
+                if isAnimated {
+                    performAction()
+                } else {
+                    // These methods take no `animated` argument; containers ask UIView instead.
+                    UIView.performWithoutAnimation(performAction)
+                }
+            }
+        )
     }
 }
 
+/// What carries out `show(_:sender:)` or `showDetailViewController(_:sender:)`.
+private struct ShowingContainer {
+    let viewController: UIViewController
+
+    /// The split view controller that was asked, whose columns change. A collapsed one can have
+    /// its primary view controller do the showing.
+    var splitViewController: UISplitViewController?
+}
+
 extension UIViewController {
+    ///
+    /// The container that shows `shownViewController` when this view controller is asked to with
+    /// `action`, or `nil` when UIKit presents it.
+    ///
+    /// `targetViewController(forAction:sender:)` finds the first container that is asked. Those of
+    /// UIKit can hand over to another one, or present.
+    ///
+    fileprivate func showingContainer(for shownViewController: UIViewController, action: Selector) -> ShowingContainer? {
+        switch targetViewController(forAction: action, sender: nil) {
+        case nil:
+            return nil
+        case let navigationController as UINavigationController
+            where action == #selector(UIViewController.show(_:sender:))
+                && shownViewController is UINavigationController
+                && !navigationController.viewControllers.contains(shownViewController):
+            // It passes a navigation controller on to the container around it.
+            let outerContainer = navigationController.parent?.showingContainer(for: shownViewController, action: action)
+            // Unless it is in a collapsed split view controller that has allowed it to push one.
+            // Nothing public tells, so this leaves it to UIKit whether to push or to present.
+            if outerContainer == nil, let splitViewController = navigationController.splitViewController, splitViewController.isCollapsed {
+                return ShowingContainer(viewController: splitViewController, splitViewController: splitViewController)
+            }
+            return outerContainer
+        case let splitViewController as UISplitViewController:
+            return splitViewController.showingContainerWhenAsked(for: shownViewController, action: action)
+        case let containerViewController?:
+            return ShowingContainer(viewController: containerViewController)
+        }
+    }
+
+    /// Whether asking this container to show `viewController` would raise an exception, because
+    /// it is on the navigation stack or presented already.
+    fileprivate func isAlreadyShowing(_ viewController: UIViewController) -> Bool {
+        switch self {
+        case let navigationController as UINavigationController:
+            navigationController.viewControllers.contains(viewController)
+        case let splitViewController as UISplitViewController:
+            splitViewController.isCollapsed && viewController.isPresentedAndStaying
+        default:
+            false
+        }
+    }
+
     ///
     /// Whether this container has done what `show(_:sender:)` or
     /// `showDetailViewController(_:sender:)` asked for.
@@ -180,14 +257,42 @@ extension UIViewController {
     ///
     fileprivate func hasShown(_ viewController: UIViewController) -> Bool {
         switch self {
-        case let navigationController as UINavigationController where !(viewController is UINavigationController):
-            // It passes a navigation controller on to the container around it.
+        case let navigationController as UINavigationController:
             navigationController.viewControllers.contains(viewController)
         case let splitViewController as UISplitViewController where splitViewController.isCollapsed && splitViewController.viewIfLoaded?.window != nil:
             viewController.parent != nil || viewController.presentingViewController != nil
         default:
             true
         }
+    }
+}
+
+extension UISplitViewController {
+    /// See `showingContainer(for:action:)`. Expanded, a split view controller always uses a column.
+    fileprivate func showingContainerWhenAsked(for shownViewController: UIViewController, action: Selector) -> ShowingContainer? {
+        let isShowDetail = action == #selector(UIViewController.showDetailViewController(_:sender:))
+        guard isCollapsed else {
+            return ShowingContainer(viewController: self, splitViewController: self)
+        }
+        if style == .doubleColumn || style == .tripleColumn {
+            // `show` only brings what is in a column to the front, and presents anything else.
+            guard isShowDetail || column(showing: shownViewController) != nil else { return nil }
+            return ShowingContainer(viewController: self, splitViewController: self)
+        }
+        let delegateSelector = isShowDetail
+            ? #selector((any UISplitViewControllerDelegate).splitViewController(_:showDetail:sender:))
+            : #selector((any UISplitViewControllerDelegate).splitViewController(_:show:sender:))
+        if (delegate as? NSObject)?.responds(to: delegateSelector) == true {
+            // UIKit asks it first, and it may show the view controller itself.
+            return ShowingContainer(viewController: self, splitViewController: self)
+        }
+        // A detail is handed over to the primary view controller, if that is a container. A
+        // navigation controller is then allowed to push another one.
+        guard isShowDetail,
+              let primaryViewController = viewControllers.first,
+              primaryViewController.targetViewController(forAction: #selector(UIViewController.show(_:sender:)), sender: nil) === primaryViewController
+        else { return nil }
+        return ShowingContainer(viewController: primaryViewController, splitViewController: self)
     }
 }
 

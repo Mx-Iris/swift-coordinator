@@ -164,6 +164,50 @@ struct NavigationTransitionTests {
         #expect(completedChanges == Array(0 ..< 30))
     }
 
+    @Test("a refused change completes, and lets the next one through, although UIKit drops the handler that waits for the transition in progress")
+    func droppedHandlerOfAPostponedChangeCompletes() async {
+        let rootViewController = UIViewController()
+        let navigationController = SimulatedNavigationController()
+        navigationController.viewControllers = [rootViewController, UIViewController()]
+        navigationController.changeOutcome = .refused
+        var events: [String] = []
+
+        autoreleasepool {
+            navigationController.simulatedTransitionCoordinator = SimulatedTransitionCoordinator()
+            NavigationTransition.push(UIViewController()).perform(on: navigationController, with: .default) { events.append("push") }
+            NavigationTransition.pop().perform(on: navigationController, with: .default) { events.append("pop") }
+            navigationController.simulatedTransitionCoordinator = nil
+        }
+        #expect(events.isEmpty)
+        await waitOnMainActor { events.count == 2 }
+
+        #expect(events == ["push", "pop"])
+        #expect(navigationController.viewControllers == [rootViewController])
+    }
+
+    @Test("a pop after a push that UIKit postpones waits, and pops what was pushed")
+    func popWaitsForAPostponedPush() {
+        let rootViewController = UIViewController()
+        let navigationController = SimulatedNavigationController(rootViewController: rootViewController)
+        let otherTransitionCoordinator = SimulatedTransitionCoordinator()
+        navigationController.simulatedTransitionCoordinator = otherTransitionCoordinator
+        navigationController.changeOutcome = .postponed
+        let pushedViewController = PresentationRecordingViewController()
+        let animation = ViewControllerAnimation(presentation: nil, dismissal: nil)
+        var events: [String] = []
+
+        NavigationTransition.push(pushedViewController).perform(on: navigationController, with: .default) { events.append("push") }
+        NavigationTransition.pop(animation: animation).perform(on: navigationController, with: .default) { events.append("pop") }
+        #expect(events.isEmpty)
+
+        otherTransitionCoordinator.finish()
+        #expect(events == ["push", "pop"])
+        #expect(pushedViewController.presentationCallbackCount == 1)
+        #expect(pushedViewController.transitioningDelegate === animation)
+        #expect(rootViewController.transitioningDelegate == nil)
+        #expect(navigationController.viewControllers == [rootViewController])
+    }
+
     @Test("a change completes although UIKit drops the handler that waits for its animation")
     func droppedAnimationHandlerCompletes() async {
         let navigationController = SimulatedNavigationController(rootViewController: UIViewController())
@@ -680,6 +724,8 @@ struct InteractivePopGestureTests {
             handler = InteractivePopGestureHandler(gestureRecognizer: gestureRecognizer, animationDelegate: coordinator.animationDelegate)
             handler.takeOver()
             gestureRecognizer.targetChanges = []
+            // The pop's own, which UIKit makes interactive.
+            navigationController.transitionCoordinatorOfNextChange = SimulatedTransitionCoordinator(isInteractive: true)
         }
 
         /// Sends the action UIKit would send for a new state.
@@ -888,10 +934,7 @@ private final class SimulatedNavigationController: UINavigationController {
         switch changeOutcome {
         case .made:
             super.pushViewController(viewController, animated: animated)
-            if let transitionCoordinatorOfNextChange {
-                simulatedTransitionCoordinator = transitionCoordinatorOfNextChange
-                self.transitionCoordinatorOfNextChange = nil
-            }
+            startTransitionOfNextChange()
         case .postponed:
             simulatedTransitionCoordinator?.animate(alongsideTransition: nil) { _ in
                 self.pushAfterTransition(viewController)
@@ -899,6 +942,18 @@ private final class SimulatedNavigationController: UINavigationController {
         case .refused:
             break
         }
+    }
+
+    override func popViewController(animated: Bool) -> UIViewController? {
+        let poppedViewController = super.popViewController(animated: animated)
+        startTransitionOfNextChange()
+        return poppedViewController
+    }
+
+    private func startTransitionOfNextChange() {
+        guard let transitionCoordinatorOfNextChange else { return }
+        simulatedTransitionCoordinator = transitionCoordinatorOfNextChange
+        self.transitionCoordinatorOfNextChange = nil
     }
 
     private func pushAfterTransition(_ viewController: UIViewController) {

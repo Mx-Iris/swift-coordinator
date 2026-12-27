@@ -1168,6 +1168,71 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertTrue(incomingChild.view.superview === containerViewController.view)
     }
 
+    /// AppKit takes the duration of the animation from the current animation context.
+    func testTransitionToSetsTheDurationOfTheOptions() {
+        let containerViewController = makeLayerBackedContainer()
+        var completed = false
+
+        BasicViewTransition
+            .transition(to: TestViewController(), in: containerViewController, options: .crossfade)
+            .perform(on: nil, in: containerViewController, with: TransitionOptions(animated: true, duration: 0.8)) { completed = true }
+
+        XCTAssertEqual(containerViewController.recordedDuration, 0.8)
+        XCTAssertTrue(completed, "Nothing is animated outside a visible window")
+    }
+
+    func testTransitionToOnScreenLastsAsLongAsTheOptionsSay() throws {
+        let duration = try measureTransitionOnScreen(with: TransitionOptions(animated: true, duration: 1.2))
+        XCTAssertGreaterThan(duration, 1.1)
+    }
+
+    /// In an animation group without a duration, it would last as long as the group's default, 0.25
+    /// seconds.
+    func testTransitionToOnScreenKeepsTheDurationOfAppKitWithoutOne() throws {
+        let duration = try measureTransitionOnScreen(with: TransitionOptions(animated: true, timingFunction: CAMediaTimingFunction(name: .linear)))
+        XCTAssertGreaterThan(duration, 0.5)
+        XCTAssertLessThan(duration, 1.1)
+    }
+
+    private func measureTransitionOnScreen(with options: TransitionOptions) throws -> TimeInterval {
+        let containerViewController = makeLayerBackedContainer()
+        let window = NSWindow(contentViewController: containerViewController)
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        defer { window.close() }
+        guard window.isVisible else {
+            throw XCTSkip("Window server unavailable; cannot order windows in this environment.")
+        }
+        // Nothing is animated before the window has been drawn.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let incomingChild = TestViewController()
+        let completion = expectation(description: "The transition completes")
+        let startTime = ProcessInfo.processInfo.systemUptime
+        var completionTime: TimeInterval?
+
+        BasicViewTransition
+            .transition(to: incomingChild, in: containerViewController, options: .crossfade)
+            .perform(on: nil, in: containerViewController, with: options) {
+                completionTime = ProcessInfo.processInfo.systemUptime
+                completion.fulfill()
+            }
+        wait(for: [completion], timeout: 10)
+
+        XCTAssertEqual(containerViewController.children, [incomingChild])
+        return try XCTUnwrap(completionTime) - startTime
+    }
+
+    /// A container with something embedded. AppKit requires a layer for its transition options.
+    private func makeLayerBackedContainer() -> AnimationContextRecordingViewController {
+        let containerViewController = AnimationContextRecordingViewController()
+        containerViewController.view.frame = NSRect(x: 0, y: 0, width: 200, height: 200)
+        containerViewController.view.wantsLayer = true
+        BasicViewTransition
+            .embed(TestViewController(), in: containerViewController)
+            .perform(on: nil, in: containerViewController, with: .default, completion: nil)
+        return containerViewController
+    }
+
     /// With nothing embedded there is no `from` controller, so the transition
     /// degenerates into an embed rather than raising.
     func testTransitionToFallsBackToEmbedOnAnEmptyContainer() {

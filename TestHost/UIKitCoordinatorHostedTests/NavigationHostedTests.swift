@@ -163,6 +163,98 @@ final class NavigationHostedTests: HostedTestCase {
         withExtendedLifetime(animation) {}
     }
 
+    /// What is on top when `.pop()` is performed is not what is on top when UIKit pops.
+    func testPopAfterAPostponedPushPopsWhatWasPushed() async throws {
+        let bottomViewController = UIViewController()
+        let coordinator = NavigationCoordinator<HostedTestRoute>(root: bottomViewController)
+        let navigationController = coordinator.rootViewController
+        try await makeVisibleWindow(rootViewController: navigationController)
+        let firstCoordinator = RecordingViewCoordinator()
+        let secondCoordinator = RecordingViewCoordinator()
+        let pushAnimation = makeCustomAnimation()
+        var popAnimationCount = 0
+        let popAnimation = makeCustomAnimation(hasDismissal: true) { popAnimationCount += 1 }
+        let eventLog = EventLog()
+        var stackAtCompletion: [UIViewController]?
+
+        coordinator.performTransition(.push(firstCoordinator, animation: pushAnimation)) { eventLog.append("first push") }
+        coordinator.performTransition(.push(secondCoordinator)) { eventLog.append("second push") }
+        coordinator.performTransition(.pop(animation: popAnimation)) {
+            stackAtCompletion = navigationController.viewControllers
+            eventLog.append("pop")
+        }
+
+        try await waitUntil("all transitions complete") { eventLog.events.count == 3 }
+        XCTAssertEqual(eventLog.events, ["first push", "second push", "pop"])
+        XCTAssertEqual(stackAtCompletion, [bottomViewController, firstCoordinator.rootViewController])
+        XCTAssertEqual(popAnimationCount, 1)
+        XCTAssertTrue(firstCoordinator.rootViewController.transitioningDelegate === pushAnimation, "The animation was set on the wrong page")
+        XCTAssertTrue(coordinator.hasChild(firstCoordinator))
+        withExtendedLifetime((pushAnimation, popAnimation)) {}
+    }
+
+    func testTwoAnimatedPopsDuringACustomPushEachPopAPage() async throws {
+        let viewControllers = [UIViewController(), UIViewController()]
+        let coordinator = NavigationCoordinator<HostedTestRoute>(root: viewControllers[0])
+        let navigationController = coordinator.rootViewController
+        coordinator.performTransition(.push(viewControllers[1]))
+        try await makeVisibleWindow(rootViewController: navigationController)
+        let animation = makeCustomAnimation()
+        var stacksAtCompletion: [[UIViewController]] = []
+        var isAnimatingAtSecondCompletion: Bool?
+
+        coordinator.performTransition(.push(RecordingViewCoordinator(), animation: animation))
+        coordinator.performTransition(.pop()) { stacksAtCompletion.append(navigationController.viewControllers) }
+        coordinator.performTransition(.pop()) {
+            stacksAtCompletion.append(navigationController.viewControllers)
+            isAnimatingAtSecondCompletion = navigationController.transitionCoordinator != nil
+        }
+
+        try await waitUntil("both pops complete") { stacksAtCompletion.count == 2 }
+        XCTAssertEqual(stacksAtCompletion.last, [viewControllers[0]])
+        XCTAssertEqual(isAnimatingAtSecondCompletion, false, "Completed before its own animation had ended")
+        withExtendedLifetime(animation) {}
+    }
+
+    /// Changes wait for each other only when UIKit has put one off.
+    func testPopDuringASystemPushIsPerformedAtOnce() async throws {
+        let bottomViewController = UIViewController()
+        let navigationController = PopRecordingNavigationController()
+        let coordinator = NavigationCoordinator<HostedTestRoute>(rootViewController: navigationController, root: bottomViewController)
+        try await makeVisibleWindow(rootViewController: navigationController)
+        let completionProbe = CompletionProbe()
+
+        coordinator.performTransition(.push(RecordingViewCoordinator())) { completionProbe.recordCall() }
+        coordinator.performTransition(.pop()) { completionProbe.recordCall() }
+        XCTAssertEqual(navigationController.popCallCount, 1)
+
+        try await waitUntil("both transitions complete") { completionProbe.callCount == 2 }
+        XCTAssertEqual(coordinator.rootViewController.viewControllers, [bottomViewController])
+    }
+
+    // MARK: Showing a navigation controller
+
+    /// A navigation controller does not push another one. With no container around it that takes
+    /// it, UIKit presents it, and tells nobody when that has ended.
+    func testShowingANavigationControllerWithoutAnotherContainerPresentsIt() async throws {
+        let coordinator = NavigationCoordinator<HostedTestRoute>(root: UIViewController())
+        try await makeVisibleWindow(rootViewController: coordinator.rootViewController)
+        let shownNavigationController = UINavigationController(rootViewController: UIViewController())
+        let shownCoordinator = RecordingViewCoordinator(rootViewController: shownNavigationController)
+        var isPresentationOverAtCompletion: Bool?
+
+        coordinator.performTransition(.show(shownCoordinator)) {
+            isPresentationOverAtCompletion = shownNavigationController.presentingViewController != nil && !shownNavigationController.isBeingPresented
+        }
+
+        try await waitUntil("the transition completes") { isPresentationOverAtCompletion != nil }
+        XCTAssertEqual(isPresentationOverAtCompletion, true)
+        XCTAssertEqual(shownCoordinator.presentationCallbackCount, 1)
+        // UIKit raises an exception for presenting it again.
+        try await perform(.show(shownCoordinator), on: coordinator)
+        XCTAssertEqual(shownCoordinator.presentationCallbackCount, 1)
+    }
+
     func testSeveralChangesDuringACustomPushAreMadeInOrder() async throws {
         let bottomViewController = UIViewController()
         let coordinator = NavigationCoordinator<HostedTestRoute>(root: bottomViewController)
@@ -307,5 +399,14 @@ final class NavigationHostedTests: HostedTestCase {
 
         try await waitUntil("didShow is reported") { !navigationDelegate.shownViewControllers.isEmpty }
         XCTAssertFalse(coordinator.hasChild(pushedCoordinator))
+    }
+}
+
+private final class PopRecordingNavigationController: UINavigationController {
+    private(set) var popCallCount = 0
+
+    override func popViewController(animated: Bool) -> UIViewController? {
+        popCallCount += 1
+        return super.popViewController(animated: animated)
     }
 }

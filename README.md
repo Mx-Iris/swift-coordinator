@@ -303,7 +303,7 @@ Besides the shared transitions there are transitions for windows (`show`, `close
 
 `present` takes a mode: `.sheet`, `.modalWindow`, `.popover(relativeTo:of:preferredEdge:)` or `.animator(_:)`.
 
-The `duration` and `timingFunction` of `TransitionOptions` apply where AppKit hands over control of the animation: split view items, sidebars, inspectors and `.transition(to:in:options:)`. Sheets, popovers and modal windows always use the system's animation.
+The `duration` and `timingFunction` of `TransitionOptions` apply where AppKit hands over control of the animation: split view items, sidebars, inspectors and `.transition(to:in:options:)`, which uses the duration only. Sheets, popovers and modal windows always use the system's animation.
 
 ### Choosing a sheet or a modal
 
@@ -388,9 +388,9 @@ The closure receives the saved route, or `nil` when none was saved or it no long
 | `UIPageViewController` | `PageCoordinator` | `set(_:_:direction:)` |
 | Any other | `ViewCoordinator<Route, BasicViewTransition>` | |
 
-`.show(_:)` and `.showDetail(_:)` show a view controller the way the surrounding container does, and present it when there is none.
+`.show(_:)` and `.showDetail(_:)` show a view controller the way the surrounding container does, and present it when there is none that takes it. A navigation controller does not push another one, for example: that goes to the split view controller around it, or is presented.
 
-Transitions complete when their animation has ended, and at once without animation. Only the split view controller's always complete at once, because UIKit does not report their end. While a navigation controller performs a custom animation, UIKit puts off every change to its stack until that has ended; such a transition completes after it has been made. `duration` and `timingFunction` in `TransitionOptions` have no effect on UIKit.
+Transitions complete when their animation has ended, and at once without animation. Only the split view controller's always complete at once, because UIKit does not report their end. While a navigation controller performs a custom animation, UIKit puts off every change to its stack until that has ended; such a transition completes after it has been made, and those after it wait for that. `duration` and `timingFunction` in `TransitionOptions` have no effect on UIKit.
 
 ### Presenting needs a window
 
@@ -430,19 +430,24 @@ extension ViewControllerAnimation {
 
     private static func makeFade() -> InteractiveTransitionAnimation {
         InteractiveTransitionAnimation(duration: 0.3) { context in
-            guard let destinationViewController = context.viewController(forKey: .to),
-                  let destinationView = context.view(forKey: .to)
-            else {
-                context.completeTransition(false)
-                return
+            // There is no destination view when what is underneath stays there, as with a sheet
+            // that is dismissed. Then the source view fades out.
+            let destinationView = context.view(forKey: .to)
+            let sourceView = context.view(forKey: .from)
+            if let destinationView, let destinationViewController = context.viewController(forKey: .to) {
+                destinationView.frame = context.finalFrame(for: destinationViewController)
+                destinationView.alpha = 0
+                context.containerView.addSubview(destinationView)
             }
-            destinationView.frame = context.finalFrame(for: destinationViewController)
-            destinationView.alpha = 0
-            context.containerView.addSubview(destinationView)
             UIView.animate(withDuration: 0.3) {
-                destinationView.alpha = 1
+                if let destinationView {
+                    destinationView.alpha = 1
+                } else {
+                    sourceView?.alpha = 0
+                }
             } completion: { _ in
                 context.completeTransition(!context.transitionWasCancelled)
+                sourceView?.alpha = 1
             }
         }
     }
@@ -453,6 +458,7 @@ extension ViewControllerAnimation {
 return .push(detailViewController, animation: .fade)
 ```
 
+- **Complete the context's transition with `true`** unless it was cancelled, also when a view you expect is missing. With `false`, UIKit takes the transition back: a sheet whose dismissal does that cannot be closed.
 - **Keep the animation alive** for as long as what it shows is on screen, here with a static property. UIKit references it weakly, and without it the view controller goes away with UIKit's own animation.
 - `animation: nil`, the default, keeps the animation set before. `animation: .default` goes back to UIKit's.
 - On visionOS, UIKit has no custom animations between tabs, and the animation is ignored there.

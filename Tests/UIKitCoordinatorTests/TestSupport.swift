@@ -270,6 +270,15 @@ final class SimulatedPresentationViewController: UIViewController {
 final class SimulatedTransitionCoordinator: NSObject, UIViewControllerTransitionCoordinator {
     private var completions: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
 
+    let initiallyInteractive: Bool
+    let isInteractive: Bool
+
+    init(isInteractive: Bool = false) {
+        self.initiallyInteractive = isInteractive
+        self.isInteractive = isInteractive
+        super.init()
+    }
+
     func finish() {
         let pendingCompletions = completions
         completions = []
@@ -303,9 +312,7 @@ final class SimulatedTransitionCoordinator: NSObject, UIViewControllerTransition
 
     let isAnimated = true
     let presentationStyle = UIModalPresentationStyle.none
-    let initiallyInteractive = false
     let isInterruptible = false
-    let isInteractive = false
     let isCancelled = false
     let transitionDuration: TimeInterval = 0
     let percentComplete: CGFloat = 0

@@ -19,7 +19,8 @@ public typealias NavigationTransition = Transition<UINavigationController>
 // An animated change completes once its animation has ended, whether it finished or an
 // interactive one was cancelled. Without animation, or outside a window, where nothing is ever
 // animated, it completes at once. A change UIKit puts off, because it is performing a transition
-// that it cannot preempt, completes after that.
+// that it cannot preempt, completes after that. The next one then waits until it has been made,
+// because what that has to do depends on the stack: which page a pop removes, for example.
 extension Transition where ViewController: UINavigationController {
     ///
     /// Pushes a presentable onto the navigation stack.
@@ -38,16 +39,18 @@ extension Transition where ViewController: UINavigationController {
     public static func push(_ presentable: any ViewPresentable, animation: ViewControllerAnimation? = nil) -> Self {
         Self(presentables: [presentable], animation: animation?.presentationAnimation) { context, completion in
             let navigationController = context.viewController
-            let pushedViewController = presentable.viewController
-            // UIKit raises an exception instead.
-            guard !navigationController.viewControllers.contains(pushedViewController) else {
-                logger.warning("Couldn't push \(String(describing: pushedViewController), privacy: .public): it is already on the navigation stack.")
-                completion()
-                return
-            }
-            navigationController.setAnimation(animation, for: [pushedViewController])
-            navigationController.changeStackForTransition(showing: [presentable], animated: navigationController.animatesStackChanges(with: context.options), completion: completion) { isAnimated in
-                navigationController.pushViewController(pushedViewController, animated: isAnimated)
+            ContainerChange.performAfterPostponedChanges(in: navigationController) {
+                let pushedViewController = presentable.viewController
+                // UIKit raises an exception instead.
+                guard !navigationController.viewControllers.contains(pushedViewController) else {
+                    logger.warning("Couldn't push \(String(describing: pushedViewController), privacy: .public): it is already on the navigation stack.")
+                    completion()
+                    return
+                }
+                navigationController.setAnimation(animation, for: [pushedViewController])
+                navigationController.changeStackForTransition(showing: [presentable], animated: navigationController.animatesStackChanges(with: context.options), completion: completion) { isAnimated in
+                    navigationController.pushViewController(pushedViewController, animated: isAnimated)
+                }
             }
         }
     }
@@ -62,14 +65,16 @@ extension Transition where ViewController: UINavigationController {
     public static func pop(animation: ViewControllerAnimation? = nil) -> Self {
         Self(animation: animation?.dismissalAnimation) { context, completion in
             let navigationController = context.viewController
-            navigationController.setAnimation(animation, for: [navigationController.topViewController])
-            let poppedViewController = navigationController.viewControllers.dropFirst().last
-            navigationController.changeStackForTransition(
-                animated: navigationController.animatesStackChanges(with: context.options),
-                isInPlace: { poppedViewController.map { !navigationController.viewControllers.contains($0) } ?? true },
-                completion: completion
-            ) { isAnimated in
-                _ = navigationController.popViewController(animated: isAnimated)
+            ContainerChange.performAfterPostponedChanges(in: navigationController) {
+                navigationController.setAnimation(animation, for: [navigationController.topViewController])
+                let poppedViewController = navigationController.viewControllers.dropFirst().last
+                navigationController.changeStackForTransition(
+                    animated: navigationController.animatesStackChanges(with: context.options),
+                    isInPlace: { poppedViewController.map { !navigationController.viewControllers.contains($0) } ?? true },
+                    completion: completion
+                ) { isAnimated in
+                    _ = navigationController.popViewController(animated: isAnimated)
+                }
             }
         }
     }
@@ -88,20 +93,22 @@ extension Transition where ViewController: UINavigationController {
     public static func pop(to presentable: any ViewPresentable, animation: ViewControllerAnimation? = nil) -> Self {
         Self(animation: animation?.dismissalAnimation) { context, completion in
             let navigationController = context.viewController
-            let destinationViewController = presentable.viewController
-            // UIKit raises an exception instead.
-            guard navigationController.viewControllers.contains(destinationViewController) else {
-                logger.warning("Couldn't pop to \(String(describing: destinationViewController), privacy: .public): it is not on the navigation stack.")
-                completion()
-                return
-            }
-            navigationController.setAnimation(animation, for: [navigationController.topViewController, destinationViewController])
-            navigationController.changeStackForTransition(
-                animated: navigationController.animatesStackChanges(with: context.options),
-                isInPlace: { navigationController.viewControllers.last === destinationViewController },
-                completion: completion
-            ) { isAnimated in
-                _ = navigationController.popToViewController(destinationViewController, animated: isAnimated)
+            ContainerChange.performAfterPostponedChanges(in: navigationController) {
+                let destinationViewController = presentable.viewController
+                // UIKit raises an exception instead.
+                guard navigationController.viewControllers.contains(destinationViewController) else {
+                    logger.warning("Couldn't pop to \(String(describing: destinationViewController), privacy: .public): it is not on the navigation stack.")
+                    completion()
+                    return
+                }
+                navigationController.setAnimation(animation, for: [navigationController.topViewController, destinationViewController])
+                navigationController.changeStackForTransition(
+                    animated: navigationController.animatesStackChanges(with: context.options),
+                    isInPlace: { navigationController.viewControllers.last === destinationViewController },
+                    completion: completion
+                ) { isAnimated in
+                    _ = navigationController.popToViewController(destinationViewController, animated: isAnimated)
+                }
             }
         }
     }
@@ -117,13 +124,15 @@ extension Transition where ViewController: UINavigationController {
     public static func popToRoot(animation: ViewControllerAnimation? = nil) -> Self {
         Self(animation: animation?.dismissalAnimation) { context, completion in
             let navigationController = context.viewController
-            navigationController.setAnimation(animation, for: [navigationController.topViewController])
-            navigationController.changeStackForTransition(
-                animated: navigationController.animatesStackChanges(with: context.options),
-                isInPlace: { navigationController.viewControllers.count <= 1 },
-                completion: completion
-            ) { isAnimated in
-                _ = navigationController.popToRootViewController(animated: isAnimated)
+            ContainerChange.performAfterPostponedChanges(in: navigationController) {
+                navigationController.setAnimation(animation, for: [navigationController.topViewController])
+                navigationController.changeStackForTransition(
+                    animated: navigationController.animatesStackChanges(with: context.options),
+                    isInPlace: { navigationController.viewControllers.count <= 1 },
+                    completion: completion
+                ) { isAnimated in
+                    _ = navigationController.popToRootViewController(animated: isAnimated)
+                }
             }
         }
     }
@@ -143,15 +152,17 @@ extension Transition where ViewController: UINavigationController {
     public static func set(_ presentables: [any ViewPresentable], animation: ViewControllerAnimation? = nil) -> Self {
         Self(presentables: presentables, animation: animation?.presentationAnimation) { context, completion in
             let navigationController = context.viewController
-            let viewControllers = presentables.map { $0.viewController }
-            navigationController.setAnimation(animation, for: viewControllers)
-            navigationController.changeStackForTransition(
-                showing: presentables,
-                animated: navigationController.animatesStackChanges(with: context.options),
-                isInPlace: { navigationController.viewControllers == viewControllers },
-                completion: completion
-            ) { isAnimated in
-                navigationController.setViewControllers(viewControllers, animated: isAnimated)
+            ContainerChange.performAfterPostponedChanges(in: navigationController) {
+                let viewControllers = presentables.map { $0.viewController }
+                navigationController.setAnimation(animation, for: viewControllers)
+                navigationController.changeStackForTransition(
+                    showing: presentables,
+                    animated: navigationController.animatesStackChanges(with: context.options),
+                    isInPlace: { navigationController.viewControllers == viewControllers },
+                    completion: completion
+                ) { isAnimated in
+                    navigationController.setViewControllers(viewControllers, animated: isAnimated)
+                }
             }
         }
     }

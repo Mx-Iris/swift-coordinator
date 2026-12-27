@@ -20,6 +20,25 @@ final class TestViewController: NSViewController {
     }
 }
 
+/// Records the duration of the animation context it is asked to transition between its children in.
+final class AnimationContextRecordingViewController: NSViewController {
+    private(set) var recordedDuration: TimeInterval?
+
+    override func loadView() {
+        view = NSView()
+    }
+
+    override func transition(
+        from fromViewController: NSViewController,
+        to toViewController: NSViewController,
+        options: NSViewController.TransitionOptions = [],
+        completionHandler completion: (@Sendable () -> Void)? = nil
+    ) {
+        recordedDuration = NSAnimationContext.current.duration
+        super.transition(from: fromViewController, to: toViewController, options: options, completionHandler: completion)
+    }
+}
+
 @MainActor
 final class TestViewCoordinator: ViewCoordinator<TestRoute, BasicViewTransition> {
     private let transitionProvider: @MainActor (TestRoute) -> BasicViewTransition

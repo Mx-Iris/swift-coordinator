@@ -19,6 +19,9 @@ import SwiftCoordinator
 /// with that transition first, so it has been made by then. A change that is not in place
 /// although no transition is in progress any more was refused.
 ///
+/// What a later change has to do can depend on one that UIKit has put off: which page a pop
+/// removes, for example. `performAfterPostponedChanges(in:_:)` waits for those.
+///
 @MainActor
 final class ContainerChange {
     /// How often to look again for a change that is not in place although no transition is in
@@ -38,11 +41,25 @@ final class ContainerChange {
     /// Those of transitions that are not the change's own.
     private let otherTransitionCoordinators = NSHashTable<AnyObject>.weakObjects()
 
-    /// Those waited for already. UIKit can still return one right after it has ended, and
-    /// never calls a handler added then.
-    private let endedTransitionCoordinators = NSHashTable<AnyObject>.weakObjects()
+    /// Those waited for already, by any change. UIKit can still return one right after it has
+    /// ended, and never calls a handler added then.
+    private static let endedTransitionCoordinators = NSHashTable<AnyObject>.weakObjects()
 
     private var lookCount = 0
+
+    /// Whether UIKit has put this change off, and it has been neither made nor refused since.
+    private var isPostponed = false
+
+    ///
+    /// Calls `action`, which looks at the container and then changes it, once the container is
+    /// in the state that the changes before lead to.
+    ///
+    /// That is at once unless UIKit has put one of them off. A change that is in place but still
+    /// animating is not waited for. Actions that wait are called in order.
+    ///
+    static func performAfterPostponedChanges(in containerViewController: UIViewController, _ action: @escaping @MainActor () -> Void) {
+        containerViewController.postponedChanges.performAfterwards(action)
+    }
 
     ///
     /// Makes a change and calls `completion` once it has ended, or UIKit has refused it, at once
@@ -108,25 +125,40 @@ final class ContainerChange {
     }
 
     private func follow() {
-        let transitionInProgress = transitionCoordinator.flatMap { endedTransitionCoordinators.contains($0) ? nil : $0 }
+        let transitionInProgress = transitionCoordinator.flatMap { Self.endedTransitionCoordinators.contains($0) ? nil : $0 }
         if isInPlace() {
             if isAnimated, let transitionInProgress, !otherTransitionCoordinators.contains(transitionInProgress) {
                 wait(for: transitionInProgress, then: completion)
             } else {
                 completion()
             }
+            endPostponement()
         } else if let transitionInProgress {
+            beginPostponement()
             wait(for: transitionInProgress) {
-                self.endedTransitionCoordinators.add(transitionInProgress)
                 self.follow()
             }
         } else if lookCount < Self.maximumLookCount {
+            beginPostponement()
             lookCount += 1
             lookAgainSoon()
         } else {
             logger.warning("UIKit didn't make a change to \(String(describing: self.containerViewController), privacy: .public). It refuses to while the container is being presented, for example.")
             completion()
+            endPostponement()
         }
+    }
+
+    private func beginPostponement() {
+        guard !isPostponed else { return }
+        isPostponed = true
+        containerViewController.postponedChanges.begin()
+    }
+
+    private func endPostponement() {
+        guard isPostponed else { return }
+        isPostponed = false
+        containerViewController.postponedChanges.end()
     }
 
     /// One timer serves all changes. UIKit can make several postponed ones in the same transition,
@@ -147,10 +179,55 @@ final class ContainerChange {
     /// Calls `action` once the transition has ended, finished or cancelled, also when UIKit
     /// releases the handler without calling it.
     private func wait(for transitionCoordinator: any UIViewControllerTransitionCoordinator, then action: @escaping PresentationHandler) {
-        let fallbackCompletion = FallbackCompletion(action)
+        // Weak, or a transition coordinator that keeps the handler without calling it would never
+        // be released, and neither would the handler.
+        let fallbackCompletion = FallbackCompletion { [weak transitionCoordinator] in
+            Self.endedTransitionCoordinators.add(transitionCoordinator)
+            action()
+        }
         transitionCoordinator.animate(alongsideTransition: nil) { _ in
             fallbackCompletion.fulfill()
         }
+    }
+}
+
+/// The changes to one container that UIKit has put off, and what waits for them.
+@MainActor
+private final class PostponedChanges: NSObject {
+    private var count = 0
+    private var waitingActions: [@MainActor () -> Void] = []
+
+    func begin() {
+        count += 1
+    }
+
+    /// Performs what has waited, until UIKit puts off the change that one of the actions makes.
+    func end() {
+        count -= 1
+        while count == 0, !waitingActions.isEmpty {
+            waitingActions.removeFirst()()
+        }
+    }
+
+    func performAfterwards(_ action: @escaping @MainActor () -> Void) {
+        guard count > 0 || !waitingActions.isEmpty else {
+            action()
+            return
+        }
+        waitingActions.append(action)
+    }
+}
+
+extension UIViewController {
+    nonisolated(unsafe) private static var postponedChangesAssociationKey: UInt8 = 0
+
+    fileprivate var postponedChanges: PostponedChanges {
+        if let postponedChanges = objc_getAssociatedObject(self, &Self.postponedChangesAssociationKey) as? PostponedChanges {
+            return postponedChanges
+        }
+        let postponedChanges = PostponedChanges()
+        objc_setAssociatedObject(self, &Self.postponedChangesAssociationKey, postponedChanges, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return postponedChanges
     }
 }
 

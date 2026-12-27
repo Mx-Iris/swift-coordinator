@@ -57,6 +57,10 @@ open class NavigationAnimationDelegate: NSObject {
     /// of its own.
     private var hasProvidedAnimation = false
 
+    /// Whether UIKit has asked for the animation of the transition in progress. It does not when
+    /// the method is not claimed, and performs its own then.
+    private var wasAskedForAnimation = false
+
     /// Animated changes in progress that need the method that provides animations.
     private var changesNeedingAnimationMethodCount = 0
 
@@ -130,6 +134,10 @@ open class NavigationAnimationDelegate: NSObject {
     ///
     func prepareForChange(showing shownViewController: UIViewController?, isAnimated: Bool) -> @MainActor () -> Void {
         guard let navigationController else { return {} }
+        if navigationController.transitionCoordinator == nil {
+            // UIKit need not call `didShow` for a transition that is cancelled.
+            wasAskedForAnimation = false
+        }
         guard isAnimated,
               shownViewController?.customPresentationAnimation(in: navigationController) != nil
                 || navigationController.topViewController?.customDismissalAnimation != nil
@@ -249,6 +257,10 @@ extension NavigationAnimationDelegate: UINavigationControllerDelegate {
         attach(to: navigationController)
         // Otherwise another change is under way already, and reported in turn.
         if viewController === navigationController.topViewController {
+            if animated, !wasAskedForAnimation {
+                hasProvidedAnimation = false
+            }
+            wasAskedForAnimation = false
             updateAnimationMethodClaim()
         }
         #if !os(tvOS)
@@ -286,6 +298,7 @@ extension NavigationAnimationDelegate: UINavigationControllerDelegate {
         let animationController = transitionAnimation
             ?? delegate?.navigationController?(navigationController, animationControllerFor: operation, from: sourceViewController, to: destinationViewController)
         hasProvidedAnimation = animationController != nil
+        wasAskedForAnimation = true
         #if !os(tvOS)
         if hasProvidedAnimation {
             // Now, because UIKit need not call `didShow` for a transition that is cancelled.
