@@ -3,7 +3,7 @@
 - **状态**: In Progress
 - **作者**: JH
 - **创建日期**: 2026-12-26
-- **最后更新**: 2026-12-26
+- **最后更新**: 2026-12-27
 - **所属愿景**: 无
 - **关联提案**: 同批起草：RuntimeViewer 仓库的《迁移到 swift-coordinator》（`Documentations/Evolutions/draft-adopt-swift-coordinator.md`）。它的试迁排在本提案检查点 C1 之后，本提案的发版与归档排在它的验收之后。本库前序：[协调器核心抽象收敛](0002-core-abstraction-consolidation.md)、[公开 API 细节清理与 Rx 扩展对齐](0003-public-api-surface-cleanup.md)
 - **实现分支 / PR**: `feature/uikit-support`
@@ -531,7 +531,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 宿主不在窗口里时，present 照样 completion 并记警告，`.multiple` 的下一步照常执行
      - 宿主 App 里显示窗口后，present 与 dismiss 都能完成
    - 验收：包的 scheme 以 `platform=macOS,variant=Mac Catalyst` 跑 `xcodebuild test`，再在 `TestHost` 里跑需要窗口的测试（都带 10 分钟时限） → 退出码 0
-   - 证据：Catalyst 包测试 → 退出码 0，181 条（`UIKitCoordinatorTests` 166 条）；`TestHost` → 退出码 0，97 条。两次运行覆盖步骤 5–8，在两轮自审的修复都合入之后跑
+   - 证据：Catalyst 包测试 → 退出码 0，181 条（`UIKitCoordinatorTests` 166 条）；`TestHost` → 退出码 0，97 条。两次运行覆盖步骤 5–8
 6. **导航与分栏（完成）** —— 改动地图 `Navigation/`、`Split/`
    - 依赖：步骤 5
    - 行为：
@@ -563,7 +563,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
 
 C1. **检查点：两端都能用（完成）** —— 依赖：步骤 3、8
    - 验收：macOS、Mac Catalyst、iOS、visionOS、tvOS 五个目标各编译一次 → 全部退出码 0；macOS 与 Catalyst 的全部测试 → 退出码 0。到这里 RV 提案可以依赖本库的功能分支开始试迁
-   - 证据：同一提交上七项：macOS 两种 trait 配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 编译 → 退出码全为 0（包测试里有一条按旧时机写的断言，改测试后重跑通过）
+   - 证据：同一提交上七项：macOS 两种 trait 配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 编译 → 退出码全为 0，条数见「实测结果」
 
 9. **Rx 绑定合并（完成）** —— 改动地图 `RxCoordinator`
    - 依赖：步骤 5
@@ -576,7 +576,7 @@ C1. **检查点：两端都能用（完成）** —— 依赖：步骤 3、8
    - 依赖：步骤 9
    - 行为：所有模块在 Swift 6 模式与新包默认开关下编译，没有并发警告；行为不变
    - 验收：C1 的五个目标重编 → 退出码 0，日志里没有 `warning:`；全部测试 → 退出码 0
-   - 证据：七项验证的日志里 `Sources/`、`Tests/` 下 `warning:` 为 0；`swift test` 默认 101 条、带 trait 124 条，Catalyst 181 条，全部通过
+   - 证据：七项验证的日志里 `Sources/`、`Tests/` 下 `warning:` 为 0；`swift test` 默认 114 条、带 trait 137 条，Catalyst 181 条，全部通过
 11. **文档（完成）** —— 改动地图文档几行
    - 依赖：步骤 10
    - 行为：README 覆盖两个平台的最小示例；迁移对照表覆盖「影响」一节的全部条目；LICENSE 有两份版权声明；`CLAUDE.md` 的约束与现状一致
@@ -600,7 +600,17 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 
 ## 实测结果
 
-实现后填写。
+提交 `fd15178`，Xcode 27.2，macOS 27.2：
+
+| 验证 | 退出码 | 结果 |
+|---|---|---|
+| macOS `swift test` | 0 | 114 条 |
+| macOS `swift test --traits StateRestoration` | 0 | 137 条 |
+| Catalyst 包测试 | 0 | 181 条 |
+| Catalyst 窗口测试（`TestHost`） | 0 | 97 条 |
+| iOS、tvOS、visionOS 编译 | 0 | 自有代码 0 警告 |
+
+侧滑返回在 iPhone 模拟器（iOS 26.5、27.2）上划过六种情形，结果都正确：系统动画、app 的 delegate 提供动画、自定义动画的完成 / 慢滑取消 / 轻划、自定义动画之后再用系统侧滑。没有在真机上跑。
 
 ## 后续项
 
@@ -630,3 +640,5 @@ C2. **检查点：RV 试迁通过** —— 依赖：步骤 11、RV 提案的试�
 | 2026-12-26 | 协调器只有一个父节点，持有按次计 | 自审发现同一协调器会同时挂在两个父节点下，任一方移除都拆掉它的子树；两次转场的持有也会互相扣掉 |
 | 2026-12-26 | 动画方法按需声明 | RV 在 iPhone 模拟器上侧滑返回失效，逐个变体试出 UIKit 只看 delegate 有没有实现该方法 |
 | 2026-12-26 | Accepted | 用户批准，开始实现；可选工序改为再加两道：每步交给 subagent、几步同时做（步骤 6、7、9） |
+| 2026-12-27 | 换窗口内容前先关掉旧内容弹出的东西 | 旧内容离开窗口后，它和它的子控制器弹出的 sheet 没有 `.dismiss()` 够得到；`setRoot(for:)` 与 `.show(_:)` 共用一个实现 |
+| 2026-12-27 | 不改的审查发现单独留档 | 放在 `docs/ReviewAdjudications.md`，以后的审查先对照它 |
