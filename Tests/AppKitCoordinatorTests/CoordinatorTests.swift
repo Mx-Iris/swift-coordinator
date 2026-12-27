@@ -648,6 +648,29 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertEqual(contentViewController.presentedViewControllers ?? [], [])
     }
 
+    func testTransitionsOnAWindowTellItsContentFromWhatThatPresents() {
+        let contentViewController = TestViewController()
+        let window = NSWindow(contentViewController: contentViewController)
+        window.isReleasedWhenClosed = false
+        let windowController = NSWindowController(window: window)
+        let animator = TestPresentationAnimator()
+        let first = TestViewController(), second = TestViewController(), third = TestViewController()
+        func perform(_ transition: SceneTransition) {
+            transition.perform(on: windowController, with: .default, completion: nil)
+        }
+
+        perform(.present(first, mode: .animator(animator)))
+        perform(.present(second, mode: .animator(animator)))
+        XCTAssertTrue(second.presentingViewController === first)
+        perform(.presentOnRoot(third, mode: .animator(animator)))
+        XCTAssertTrue(third.presentingViewController === contentViewController)
+
+        perform(.dismiss())
+        XCTAssertEqual(contentViewController.presentedViewControllers, [first])
+        perform(.dismissToRoot())
+        XCTAssertEqual(contentViewController.presentedViewControllers ?? [], [])
+    }
+
     /// The window has other content when the chain starts, which must not be presented from.
     func testSceneCoordinatorPresentsFromTheContentAnEarlierStepHasShown() {
         let windowController = OffscreenWindowController()
