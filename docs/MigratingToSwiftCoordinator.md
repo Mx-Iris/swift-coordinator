@@ -191,6 +191,8 @@ On UIKit nothing changes. On AppKit, `Transition` has one generic parameter inst
 | `BasicSceneTransition` | `SceneTransition` |
 | `AppTransition` | Unchanged. It stands for `Transition<NSApplication>` now |
 | `extension Transition where ViewController: …`, `extension Transition where WindowController: …` | `extension Transition where Target: …` |
+| `extension Transition where WindowController: …, ViewController: …` | One of the two: `where Target:` with the class of what the transition changes. If that is the content of the window, perform it with `.perform(_:on:)` |
+| `extension Transition { … }` that uses `context.windowController` or `context.viewController` | Add `where Target: NSWindowController` or `where Target: NSViewController`. Without the constraint the context has only `target` |
 | `guard let viewController = context.viewController else { … }` | `context.viewController`. It is not optional any more, and neither is `context.windowController` |
 | `context.viewController` in a transition for a window | `context.windowController.contentViewController` |
 | `transition.perform(on: nil, in: viewController, with:completion:)` | `transition.perform(on: viewController, with:completion:)` |
@@ -210,7 +212,7 @@ The coordinator of a window could perform the transitions of a split or tab view
 .perform(.set(sidebar: sidebarCoordinator, content: editorCoordinator, inspector: inspectorCoordinator), on: splitViewController)
 ```
 
-The same goes for `embed(_:in:)`, `transition(to:in:options:)` and `removeEmbedded(_:)`, which belong to the view controller that contains the view:
+The same goes for the transitions you have written for a container yourself: once their extension says `where Target: MyTabViewController`, the coordinator of the window calls them with `.perform(_:on:)`. And for `embed(_:in:)`, `transition(to:in:options:)` and `removeEmbedded(_:)`, which belong to the view controller that contains the view:
 
 ```swift
 .perform(.embed(detailCoordinator, in: detailView), on: contentViewController)
