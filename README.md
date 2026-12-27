@@ -11,10 +11,10 @@ It is the successor of [CocoaCoordinator](https://github.com/Mx-Iris/CocoaCoordi
 
 ## Installation
 
-The first release is 0.1.0. Minor releases before 1.0 can contain breaking changes, so stay on one:
+Minor releases before 1.0 can contain breaking changes, so stay on one:
 
 ```swift
-.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.1.0"))
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.2.0"))
 ```
 
 To use a version that is not released yet, depend on `branch: "main"` instead.
@@ -329,7 +329,7 @@ A custom transition that shows something passes it as `presentables:` and calls 
 ### What the library guarantees
 
 - **A completion is called exactly once.** A transition closure that drops its completion or calls it twice is reported: with an assertion in debug builds, with a fault in the log otherwise.
-- **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. One that already has a parent stays with it. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when their scene disconnects or a navigation controller has shown another view controller.
+- **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. One that already has a parent stays with it, unless `.show(_:)` makes it the content of a scene's window: the scene coordinator then takes it over, together with its own children. So a flow that the content presents can take over the window. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when their scene disconnects or a navigation controller has shown another view controller.
 - **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. What `.route(_:on:)` shows belongs to the coordinator it hands over to.
 - **You decide what stays.** A child is removed only when its `isRemovableFromParent` is `true`. Override it to keep a coordinator whose content is off screen on purpose, such as a window hidden for reuse. The override must not load a view or a window.
 - **The initial route runs in the initializer**, before it returns. A subclass must set up everything `prepareTransition(for:)` uses before it calls `super.init`.
@@ -391,7 +391,7 @@ The `alert` overloads also take an `NSSavePanel` or `NSOpenPanel`. `.present(…
 The windows of `SceneCoordinator`s can come back after a relaunch, content included, through AppKit's window restoration. This is behind the `StateRestoration` package trait, which is off by default and adds a dependency on [FrameworkToolbox](https://github.com/Mx-Iris/FrameworkToolbox):
 
 ```swift
-.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.1.0"), traits: ["StateRestoration"])
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.2.0"), traits: ["StateRestoration"])
 ```
 
 Give the scene a `restorationIdentifier`, make its route `Codable`, and tell it which route rebuilds its current content. That is the route that leads to the current state, not necessarily the last one triggered:
@@ -467,7 +467,7 @@ Only the system creates scenes. `.openScene()` asks it for one, and the scene de
 
 - **Create one coordinator for each scene, and retain it**, through a parent or in the scene delegate. To use a window of your own, pass it as `window:`.
 - **Disconnected does not mean closed.** The system also disconnects scenes in the background to reclaim memory. Either way the scene coordinator removes its children and leaves its parent. When the user comes back, the system connects a new scene, and the scene delegate creates a new coordinator for it. Do not keep the old one: it keeps the window and its content in memory.
-- **Requests can be refused.** An iPhone does not open, activate or close scenes on request. The library then logs a warning and completes the transition, so the next step of `.multiple` still runs.
+- **Requests can be refused.** An iPhone does not open, activate or close scenes on request. The library then logs a warning and completes the transition, so the next step of `.multiple` still runs. It does the same when the system has not answered after ten seconds.
 - **A closed scene disconnects after the transition has completed.** On an iPad that takes about a second, but can take much longer when the scene is in the background. The coordinator stays with its scene until then. To have a background scene closed at once, activate it first.
 - **In an app extension**, `AppCoordinator` and the `.close()` of a scene are not available, because an extension has no `UIApplication`. The rest of the library is.
 

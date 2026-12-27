@@ -15,10 +15,15 @@ extension Transition where WindowController: NSWindowController {
     /// Makes a presentable the content of the window, and shows the window.
     ///
     /// What the previous content and its children present is dismissed, unless the presentable
-    /// is the content already.
+    /// is the content already. The presentable can be among it: a flow that the previous content
+    /// presents takes over the window then.
+    ///
+    /// The coordinator of the scene becomes the parent of the presentable's coordinator, also
+    /// when that has another one, such as the coordinator of the previous content. It keeps its
+    /// own children.
     ///
     public static func show(_ presentable: any ViewPresentable) -> Self {
-        Self(presentables: [presentable]) { context, completion in
+        Self(presentables: [presentable], windowContents: [WindowContent(presentable)]) { context, completion in
             guard let windowController = context.windowController else {
                 completion()
                 return

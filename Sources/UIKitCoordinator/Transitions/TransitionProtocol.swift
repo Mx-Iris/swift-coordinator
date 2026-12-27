@@ -23,6 +23,7 @@ public protocol TransitionProtocol<Target> {
 
     /// What the transition shows to the user. Coordinators among them become children
     /// of the coordinator performing the transition, unless they have a parent already.
+    /// Only the scene coordinator whose window gets one as its content takes it over from that.
     var presentables: [any Presentable] { get }
 
     /// The animation the transition uses, or `nil` when it uses UIKit's own. An

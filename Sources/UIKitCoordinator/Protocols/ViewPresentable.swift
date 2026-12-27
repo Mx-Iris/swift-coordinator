@@ -57,8 +57,12 @@ extension ViewPresentable {
         let newRoot = viewController
         let previousRoot = window.rootViewController === newRoot ? nil : window.rootViewController
         // Both before anything changes. They can be the same one.
-        let newRootPresentation = newRoot.presentingViewController.flatMap(ReplacedPresentation.init(startedBy:))
-        let previousRootPresentation = previousRoot.flatMap(ReplacedPresentation.init(startedBy:))
+        let newRootPresentation = newRoot.presentingViewController.flatMap {
+            ReplacedPresentation(startedBy: $0, whileReplacingContentOf: window)
+        }
+        let previousRootPresentation = previousRoot.flatMap {
+            ReplacedPresentation(startedBy: $0, whileReplacingContentOf: window)
+        }
 
         // This method, and each presentation that ends.
         var pendingStepCount = 1
@@ -70,10 +74,17 @@ extension ViewPresentable {
 
         // UIKit takes the outgoing root's view out of the window on its own, but dismissing what
         // that root presented can put it back. So it is removed afterwards — unless the
-        // application has given the root a new place in the meantime.
+        // application has given the root a new place in the meantime: in another window, or in
+        // this one as a child, or presented.
         let removePreviousRootView: @MainActor () -> Void = {
-            guard let previousRoot, previousRoot.parent == nil, window.rootViewController !== previousRoot else { return }
-            previousRoot.viewIfLoaded?.removeFromSuperview()
+            guard let previousRoot,
+                  let previousRootView = previousRoot.viewIfLoaded,
+                  previousRootView.window === window,
+                  window.rootViewController !== previousRoot,
+                  previousRoot.parent == nil,
+                  previousRoot.presentingViewController == nil
+            else { return }
+            previousRootView.removeFromSuperview()
         }
 
         // Before it becomes the root, because UIKit takes what it dismisses off the screen. It

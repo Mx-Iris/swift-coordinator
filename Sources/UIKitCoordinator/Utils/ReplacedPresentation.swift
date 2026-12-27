@@ -16,9 +16,18 @@ import SwiftCoordinator
 ///
 @MainActor
 final class ReplacedPresentation {
+    /// The time between two looks, in seconds.
+    private static let lookInterval: TimeInterval = 0.01
+
+    private static let lookIntervalInNanoseconds = UInt64(lookInterval * 1_000_000_000)
+
     /// How often to look for the end of the presentation, about ten seconds. Longer than any
-    /// animation is meant to take. The time the user drags a sheet down does not count.
-    private static let maximumDismissalLookCount = 1000
+    /// animation is meant to take. The time the user drags a sheet down does not count. Also limits
+    /// how long to wait for UIKit's answer to a dismissal.
+    var maximumDismissalLookCount = 1000
+
+    /// How often to look while the user drags, about a minute.
+    var maximumInteractionLookCount = 6000
 
     /// How often to look for the end of a window that UIKit has made for the presentation, about two
     /// seconds.
@@ -34,16 +43,23 @@ final class ReplacedPresentation {
     private weak var ownWindow: UIWindow?
 
     private var dismissalLookCount = 0
+    private var interactionLookCount = 0
 
+    ///
     /// Create it before the content is replaced: UIKit begins to dismiss what the outgoing root
     /// view controller presents by itself then.
     ///
+    /// - Parameters:
+    ///   - presentingViewController: The view controller that presents.
+    ///   - window: The window whose content is replaced. It stays, so nothing waits for its end.
+    ///
     /// - Returns: `nil` when `presentingViewController` presents nothing.
-    init?(startedBy presentingViewController: UIViewController) {
+    ///
+    init?(startedBy presentingViewController: UIViewController, whileReplacingContentOf window: UIWindow) {
         guard let presentedViewController = presentingViewController.presentedViewController else { return nil }
         self.presentingViewController = presentingViewController
         self.presentedViewController = presentedViewController
-        self.ownWindow = Self.ownWindow(of: presentedViewController, startedBy: presentingViewController)
+        self.ownWindow = Self.ownWindow(of: presentedViewController, startedBy: presentingViewController, whileReplacingContentOf: window)
     }
 
     ///
@@ -52,9 +68,23 @@ final class ReplacedPresentation {
     /// The window is still the one with the root view controller that the chain of presentations
     /// starts at.
     ///
-    private static func ownWindow(of presentedViewController: UIViewController, startedBy presentingViewController: UIViewController) -> UIWindow? {
-        let presentationWindow = presentedViewController.viewIfLoaded?.window ?? presentedViewController.presentationController?.containerView?.window
-        guard let presentationWindow, presentationWindow !== presentingViewController.viewIfLoaded?.window else { return nil }
+    /// The presented view can be in `replacedWindow` already, as its content, when it is made that a
+    /// second time before the presentation has ended. The container of the presentation still tells
+    /// where that is then.
+    ///
+    private static func ownWindow(
+        of presentedViewController: UIViewController,
+        startedBy presentingViewController: UIViewController,
+        whileReplacingContentOf replacedWindow: UIWindow
+    ) -> UIWindow? {
+        var presentationWindow = presentedViewController.viewIfLoaded?.window
+        if presentationWindow == nil || presentationWindow === replacedWindow {
+            presentationWindow = presentedViewController.presentationController?.containerView?.window
+        }
+        guard let presentationWindow,
+              presentationWindow !== replacedWindow,
+              presentationWindow !== presentingViewController.viewIfLoaded?.window
+        else { return nil }
         var rootViewController = presentingViewController
         while let lowerViewController = rootViewController.presentingViewController ?? rootViewController.parent {
             rootViewController = lowerViewController
@@ -83,6 +113,9 @@ final class ReplacedPresentation {
             // Refused, because of a transition in progress.
             self.lookAgainSoon(completion: completion)
         }
+        dismissalCompletion.expire(after: TimeInterval(maximumDismissalLookCount) * Self.lookInterval) {
+            self.giveUp(completion: completion)
+        }
         presentingViewController.dismiss(animated: false) {
             dismissalCompletion.fulfill()
         }
@@ -101,18 +134,24 @@ final class ReplacedPresentation {
     private func lookAgainSoon(completion: @escaping PresentationHandler) {
         Task {
             repeat {
-                if transitionCoordinator?.isInteractive != true {
+                if transitionCoordinator?.isInteractive == true {
+                    interactionLookCount += 1
+                } else {
                     dismissalLookCount += 1
                 }
-                guard dismissalLookCount < Self.maximumDismissalLookCount else {
-                    logger.warning("UIKit didn't dismiss \(String(describing: self.presentedViewController), privacy: .public) when the content of its window was replaced.")
-                    completion()
+                guard dismissalLookCount < maximumDismissalLookCount, interactionLookCount < maximumInteractionLookCount else {
+                    giveUp(completion: completion)
                     return
                 }
-                try? await Task.sleep(nanoseconds: 10_000_000)
+                try? await Task.sleep(nanoseconds: Self.lookIntervalInNanoseconds)
             } while isInPlace && (presentedViewController.isBeingDismissed || transitionCoordinator != nil)
             end(completion: completion)
         }
+    }
+
+    private func giveUp(completion: PresentationHandler) {
+        logger.warning("UIKit didn't dismiss \(String(describing: self.presentedViewController), privacy: .public) when the content of its window was replaced.")
+        completion()
     }
 
     // MARK: Its window
@@ -141,7 +180,7 @@ final class ReplacedPresentation {
         var lookCount = 0
         while lookCount < Self.maximumWindowLookCount, ownWindow.map({ !isGone($0) }) ?? false {
             lookCount += 1
-            try? await Task.sleep(nanoseconds: 10_000_000)
+            try? await Task.sleep(nanoseconds: Self.lookIntervalInNanoseconds)
         }
     }
 }

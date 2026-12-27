@@ -41,6 +41,10 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
 
     public let presentables: [any Presentable]
 
+    /// Those of `presentables` that become the content of a window. The scene coordinator of
+    /// that window takes them over from another parent.
+    package let windowContents: [WindowContent]
+
     // MARK: Initialization
 
     ///
@@ -57,7 +61,16 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
         presentables: [any Presentable],
         perform: @escaping @MainActor (_ context: Context, _ completion: @escaping PresentationHandler) -> Void
     ) {
+        self.init(presentables: presentables, windowContents: [], perform: perform)
+    }
+
+    init(
+        presentables: [any Presentable],
+        windowContents: [WindowContent],
+        perform: @escaping @MainActor (_ context: Context, _ completion: @escaping PresentationHandler) -> Void
+    ) {
         self.presentables = presentables
+        self.windowContents = windowContents
         self.performClosure = perform
     }
 
@@ -75,5 +88,7 @@ public struct Transition<WindowController, ViewController>: TransitionProtocol {
         perform(on: context.windowController, in: context.providedViewController, with: context.options, completion: completion)
     }
 }
+
+extension Transition: WindowContentProviding {}
 
 #endif

@@ -5,7 +5,7 @@ swift-coordinator 0.1.0 replaces two libraries:
 - **CocoaCoordinator** (AppKit). The architecture is the same. The deprecated API is gone, and the modules have new names. See [From CocoaCoordinator](#from-cocoacoordinator).
 - **XCoordinator** (UIKit). The code is adapted from the unreleased 3.0 of XCoordinator and uses the vocabulary of the AppKit side, so more names have changed, and some behavior. See [From XCoordinator](#from-xcoordinator).
 
-Code that already uses swift-coordinator 0.1.0 needs no change on AppKit. On UIKit, coordinators and routes stay as they are, but extensions of `Transition` and generic code may need a constraint. See [From swift-coordinator 0.1.0](#from-swift-coordinator-010).
+Code that already uses swift-coordinator 0.1.0 needs no change on AppKit, where one thing [behaves differently](#from-swift-coordinator-010). On UIKit, coordinators and routes stay as they are, but extensions of `Transition` and generic code may need a constraint. See [From swift-coordinator 0.1.0](#from-swift-coordinator-010).
 
 The library needs macOS 12, iOS 15, tvOS 15, Mac Catalyst 15 or visionOS 1, and Swift 6.4 (Xcode 27).
 
@@ -43,7 +43,7 @@ Upgrade to CocoaCoordinator 0.6.0 first and fix its deprecation warnings: everyt
 ### What behaves differently
 
 - **A child is kept while a transition is about to show it.** Before, another route that finished in the meantime could remove it.
-- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children; before, it was in the `children` of both. A transition does not move a coordinator that has a parent already, and `.route(_:on:)` no longer adds what the route shows to the coordinator performing it, only to the one it hands over to.
+- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children; before, it was in the `children` of both. A transition does not move a coordinator that has a parent already, except to the scene coordinator whose window `.show(_:)` gives it to as its content. And `.route(_:on:)` no longer adds what the route shows to the coordinator performing it, only to the one it hands over to.
 - **Routes are not isolated to the main actor.** `Routable` requires only `Sendable`, so the `Equatable` and `Codable` conformances of a route work on any thread.
 - **Completion handlers are isolated to the main actor.** `PresentationHandler` is `@MainActor () -> Void`.
 - **`trigger` keeps the coordinator alive until the transition has ended.** When its last owner lets go of it in the meantime, for example because it closes itself, the completion and `completeTransition(for:)` are now called all the same. Before, neither was.
@@ -163,7 +163,7 @@ case .openArticle(let identifier):
   - whatever `prepareTransition(for:)` uses must be set up before `super.init`;
   - `completeTransition(for:)` is called for it, which XCoordinator did not do.
 - **Children are added before a transition, not after it**, and are not removed while it runs. In `prepareTransition(for:)` they are not children yet; in the transition's closure they are.
-- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. A transition leaves a coordinator that has a parent already where it is.
+- **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. A transition leaves a coordinator that has a parent already where it is. Only a `SceneCoordinator` takes one over, with `.show(_:)`, because what becomes the content of its window belongs to it.
 - **A transition completes even when UIKit refuses to present.** XCoordinator never called the completion then, and the rest of a `.multiple` chain did not run. Now a warning is logged and the chain goes on. `presented(from:)` is not called.
 - **`presented(from:)` is called again after a push and a present**, as in XCoordinator 2.x. It arrives before the transition's completion. If you worked around the missing call, remove the workaround.
 - **View controllers have to ask for `presented(from:)`.** Declare `PresentationObserving` on the view controller. Coordinators keep overriding the method.
@@ -178,7 +178,7 @@ case .openArticle(let identifier):
 
 ## From swift-coordinator 0.1.0
 
-Nothing changes on AppKit. On UIKit, a transition can now be performed on a window scene or the application too, not only on a view controller. So the generic parameter of `Transition`, and the associated type of `TransitionProtocol`, are called `Target` instead of `ViewController`. `context.viewController` stays.
+No names change on AppKit. On UIKit, a transition can now be performed on a window scene or the application too, not only on a view controller. So the generic parameter of `Transition`, and the associated type of `TransitionProtocol`, are called `Target` instead of `ViewController`. `context.viewController` stays.
 
 | 0.1.0 | Now |
 |---|---|
@@ -189,6 +189,10 @@ Nothing changes on AppKit. On UIKit, a transition can now be performed on a wind
 | A type of your own that implements `TransitionProtocol`, and names its `ViewController` | Name it `Target`. Where only `perform(on:with:completion:)` tells the type, there is nothing to change |
 
 `ViewCoordinator` now inherits from `Coordinator`, which it shares with the new `SceneCoordinator` and `AppCoordinator`. Subclasses and their overrides stay the same.
+
+### What behaves differently
+
+- **On AppKit, a `SceneCoordinator` takes over the coordinator that `.show(_:)` makes the content of its window,** also from another parent, and together with its own children. Before, a coordinator that the previous content had presented stayed with the coordinator of that content. It was removed along with it, and released unless something else retained it, while its content was on screen. The new `SceneCoordinator` on UIKit does the same. No other transition moves a coordinator that has a parent.
 
 ## `Transition<…>` inside a coordinator
 

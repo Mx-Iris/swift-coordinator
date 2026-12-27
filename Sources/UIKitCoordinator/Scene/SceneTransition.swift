@@ -30,8 +30,18 @@ extension Transition where Target: UIWindowScene {
     /// presentable gets `presented(from:)` with the window. The transition completes once
     /// nothing of the previous content is left on screen, or at once when it presents nothing.
     ///
+    /// The scene's coordinator becomes the parent of the presentable's coordinator, also when
+    /// that has another one. So a flow that the previous content presents can take over the
+    /// window: its coordinator stays, with its own children, when that of the previous content
+    /// is removed.
+    ///
     public static func show(_ presentable: any ViewPresentable) -> Self {
-        Self(presentables: [presentable]) { context, completion in
+        Self(
+            presentables: [presentable],
+            participants: [presentable],
+            windowContents: [WindowContent(presentable)],
+            animation: nil
+        ) { context, completion in
             guard let window = context.window else {
                 logger.warning("Couldn't show \(String(describing: presentable), privacy: .public): the scene has no window.")
                 completion()

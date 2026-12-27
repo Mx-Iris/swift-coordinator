@@ -139,14 +139,19 @@ open class CoordinatorNode: CoordinatorSuperclass, Sendable {
     /// prune them.
     ///
     /// A coordinator that has a parent stays with it: a transition does not take
-    /// coordinators away from others.
+    /// coordinators away from others. The exception is `windowContents`, what the transition
+    /// makes the content of this coordinator's own window. Those move here as with
+    /// `addChild(_:)`, also from a parent. That can be the coordinator of the previous content,
+    /// which presented the new one. It leaves the screen now and is pruned, and its subtree
+    /// goes with it.
     ///
     /// Skips this coordinator and those above it. A transition can hand over to one of
     /// them with `.route(_:on:)`, and it must not become a child of its own descendant.
     ///
-    package func holdChildren(of presentables: [any Presentable]) -> ChildHold {
+    package func holdChildren(of presentables: [any Presentable], takingOver windowContents: [any Presentable] = []) -> ChildHold {
         let coordinators = presentables.compactMap { $0 as? CoordinatorNode }.filter { !isSelfOrAncestor($0) }
-        for coordinator in coordinators where coordinator.parent == nil {
+        let windowContentCoordinators = windowContents.compactMap { $0 as? CoordinatorNode }
+        for coordinator in coordinators where coordinator.parent == nil || windowContentCoordinators.contains(where: { $0 === coordinator }) {
             addChild(coordinator)
         }
         return ChildHold(on: coordinators)

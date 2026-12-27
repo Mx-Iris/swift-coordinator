@@ -73,7 +73,10 @@ extension Transition {
     }
 
     public static func multiple<Transitions: Collection>(_ transitions: Transitions) -> Self where Transitions.Element == Transition {
-        return Self(presentables: transitions.flatMap { $0.presentables }) { context, completion in
+        return Self(
+            presentables: transitions.flatMap { $0.presentables },
+            windowContents: transitions.flatMap { $0.windowContents }
+        ) { context, completion in
             guard let firstTransition = transitions.first else {
                 completion()
                 return
@@ -132,12 +135,23 @@ extension Transition {
         }
     }
 
+    ///
+    /// Performs `transition` on the given controllers instead of on those of the coordinator.
+    /// The two transitions can be of different types.
+    ///
+    /// To show content in the window of another scene, hand a route over to that scene's
+    /// coordinator instead, with `route(_:on:)` or `trigger(_:on:)`. It then takes the content's
+    /// coordinator over, which this coordinator does only for its own window.
+    ///
     public static func perform<TransitionType: TransitionProtocol>(
         _ transition: TransitionType,
         on windowController: TransitionType.WindowController,
         in viewController: TransitionType.ViewController
     ) -> Transition {
-        Transition(presentables: transition.presentables) { context, completion in
+        Transition(
+            presentables: transition.presentables,
+            windowContents: WindowContent.contents(of: transition).map { $0.shown(on: windowController as AnyObject) }
+        ) { context, completion in
             transition.perform(on: windowController, in: viewController, with: context.options, completion: completion)
         }
     }

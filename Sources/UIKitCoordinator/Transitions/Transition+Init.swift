@@ -313,6 +313,7 @@ extension Transition {
         Self(
             presentables: transitions.flatMap { $0.presentables },
             participants: transitions.flatMap { $0.participants },
+            windowContents: transitions.flatMap { $0.windowContents },
             animation: transitions.compactMap { $0.animation }.last
         ) { context, completion in
             guard let firstTransition = transitions.first else {
@@ -375,8 +376,14 @@ extension Transition {
         }
     }
 
+    ///
     /// Performs `transition` on `target` instead of on what the coordinator performs its
     /// transitions on. The two can be of different types.
+    ///
+    /// To show content in the window of another scene, hand a route over to that scene's
+    /// coordinator instead, with `route(_:on:)` or `trigger(_:on:)`. It then takes the content's
+    /// coordinator over, which this coordinator does only for its own window.
+    ///
     public static func perform<TransitionType: TransitionProtocol>(
         _ transition: TransitionType,
         on target: TransitionType.Target
@@ -384,6 +391,7 @@ extension Transition {
         Self(
             presentables: transition.presentables,
             participants: [target as? any Presentable].compactMap { $0 } + transition.knownParticipants,
+            windowContents: WindowContent.contents(of: transition).map { $0.shown(on: target) },
             animation: transition.animation
         ) { context, completion in
             transition.perform(on: target, with: context.options, completion: completion)

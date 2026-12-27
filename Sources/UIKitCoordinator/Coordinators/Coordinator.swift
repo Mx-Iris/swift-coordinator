@@ -79,11 +79,15 @@ open class Coordinator<Route: Routable, Transition: TransitionProtocol>: Coordin
     /// coordinator above it, then calls `completion`.
     ///
     open func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
-        let childHold = holdChildren(of: transition.presentables)
+        let target = transitionTarget
+        let childHold = holdChildren(
+            of: transition.presentables,
+            takingOver: WindowContent.presentables(of: transition, shownOn: target)
+        )
         // Strong on purpose: after a coordinator dismisses itself, pruning makes its parent
         // drop it, and the parent is often the only one retaining it. The rest of the
         // completion still has to run.
-        transition.perform(on: transitionTarget, with: options) {
+        transition.perform(on: target, with: options) {
             childHold.end()
             self.removeChildrenIfNeededUpToRoot()
             completion?()

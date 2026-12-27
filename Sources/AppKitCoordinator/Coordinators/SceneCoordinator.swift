@@ -95,7 +95,10 @@ open class SceneCoordinator<Route: Routable, Transition: TransitionProtocol>: Co
 
     open override func performTransition(_ transition: Transition, with options: TransitionOptions = .default, completion: PresentationHandler? = nil) {
         setupNextResponder()
-        let childHold = holdChildren(of: transition.presentables)
+        let childHold = holdChildren(
+            of: transition.presentables,
+            takingOver: WindowContent.presentables(of: transition, shownOn: rootWindowController)
+        )
         transition.perform(on: rootWindowController, in: rootWindowController.contentViewController as? Transition.ViewController, with: options) { [weak self] in
             childHold.end()
             self?.removeChildrenIfNeeded()

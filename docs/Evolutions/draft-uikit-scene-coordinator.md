@@ -74,6 +74,7 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 - 在 scene delegate 收到 scene 时建立，持有这个 scene 和它的 `UIWindow`。窗口默认由库创建；app 要用自己的窗口子类、或在显示前先配置窗口，就传进来。
 - 初始路由在 `init` 里同步执行，窗口第一次显示时已有内容。
 - `.show(_:)` 把内容设成窗口的根并让窗口可见，名字与 AppKit 端一致，规则沿用 `setRoot(for:)`：旧内容弹出的东西一并关掉，新内容收到 `presented(from:)`；全部关完才算结束，用户刚点了关闭、动画还在播的也等。
+- **成为窗口内容的协调器归 `SceneCoordinator` 管**，哪怕它已有父节点：旧内容弹出的流程（例如登录）接管窗口时，旧内容的协调器离开屏幕会被剪掉，新内容的协调器不能跟着没。AppKit 端的 `.show(_:)` 有同样的问题，用同一套机制一起修。
 - `present`、`presentOnRoot`、`dismiss`、`dismissToRoot` 也能直接用，作用在窗口的根控制器上；窗口还没有根时记警告并收尾。
 - `.close()` 请求系统关闭这个 scene。
 
@@ -91,7 +92,7 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 
 ### 请求类转场什么时候算结束
 
-系统处理完请求就算结束：报错，或释放错误处理闭包，两者必有其一，用库里现成的 `FallbackCompletion` 承接，不设计时器。报错时记一条警告，completion 照常调用，后面的转场继续。所以在 iPhone 上触发「打开新窗口」不会让一串转场停住。
+系统处理完请求就算结束：报错，或释放错误处理闭包，用库里现成的 `FallbackCompletion` 承接。释放闭包是实测到的行为、不是文档保证的，所以另设 10 秒兜底。报错时记一条警告，completion 照常调用，后面的转场继续。所以在 iPhone 上触发「打开新窗口」不会让一串转场停住。
 
 ### 没问就定的假设
 
@@ -121,6 +122,8 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 | `Sources/UIKitCoordinator/Protocols/ScenePresentable.swift` · `ScenePresentable` | 新增 | `windowScene`；`UIWindowScene` 与 `SceneCoordinator` 遵循 | `activateScene`、`closeScene` 的参数 | 2 |
 | `Sources/UIKitCoordinator/Coordinators/SceneCoordinator.swift` | 新增 | 见详细设计 | 管一个 scene | 2 |
 | `Sources/UIKitCoordinator/Scene/SceneTransition.swift` | 新增 | `show`、`present` 一族、`close` | 同上 | 2 |
+| `Sources/CoordinatorSupport/{WindowContent,CoordinatorNode}.swift` | 新增、改 | 转场标明谁成为窗口内容，执行它的 scene 协调器把它连子树移过来 | 接管窗口的流程不能跟着旧内容被剪掉 | 2 |
+| `Sources/AppKitCoordinator/{Coordinators/SceneCoordinator,Transitions/Transition+Window}.swift` 等 | 改 | `.show(_:)` 用同一套机制 | 0.1.0 就有的同一个问题 | 2 |
 | `Sources/UIKitCoordinator/Scene/SceneRequest.swift` | 新增 | 打开、激活、关闭请求的收尾 | 三种请求共用 | 2 |
 | `Sources/UIKitCoordinator/Protocols/ViewPresentable.swift`、`Utils/ReplacedPresentation.swift` | 改、新增 | `setRoot(for:)` 多一个带 completion 的内部版本；等旧呈现真正结束 | `.show(_:)` 要等旧内容关完 | 2 |
 | `Sources/UIKitCoordinator/Scene/UIWindowScene+CoordinatorWindow.swift` | 新增 | 从 scene 找到协调器的窗口 | 转场只拿得到 scene | 2 |
@@ -317,6 +320,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
 - `extension Transition where ViewController …` 照常编译，多一条弃用警告，可以自动修正为 `Target`。
 - 对 `TransitionProtocol` 泛型的代码要改：`where X.ViewController …` 改成 `X.Target`；泛型的 `ViewCoordinator` 子类补上 `where X.Target: UIViewController`。自己实现 `TransitionProtocol` 的类型，只有明写了 `ViewController` 的才要改名。已知没有这样的下游。
 - `ViewCoordinator` 多了一层父类，子类的 `override` 不受影响。
+- 行为变化（AppKit）：`SceneCoordinator` 的 `.show(_:)` 会把已有父节点的内容协调器移到自己名下。以前它留在原处，原父节点被剪掉时一起释放。
 
 ### 下游影响
 
@@ -345,6 +349,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - scene 断开后，协调器离开父节点，它和窗口、子协调器都被释放
      - 断开时正被父协调器的转场持有，等那次转场结束再离开
      - `.show(_:)` 结束时，旧内容弹出的东西已经关掉，新内容收到过 `presented(from:)`
+     - 旧内容弹出的流程经 `.show(_:)` 接管窗口后，它的协调器归 scene 协调器，不随旧内容被剪掉（两端）
      - 窗口没有根时 `present` 记警告，completion 照常到来
      - 传入自己的窗口时用它，不另建
      - `.close()` 的 completion 恰好一次，随后协调器离开父节点
@@ -373,7 +378,7 @@ C1. **检查点：全平台** —— 依赖：步骤 4
    - 验收：与 0.1.0 相同的七项：macOS 两种 trait 配置、Catalyst 包测试、`TestHost`、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告；RV 的 iOS scheme 指向本分支编译 → 退出码 0
    - 证据：
 
-5. **发布 0.2.0** —— 无代码改动
+5. **发布 0.2.0** —— 无代码改动，README 的依赖版本已改成 0.2.0
    - 依赖：C1，用户确认发布说明
    - 行为：RV 能按版本拉取
    - 验收：空目录新建一个依赖 `from: "0.2.0"` 的包，声明一个 `SceneCoordinator` 子类并编译 → 退出码 0
@@ -387,6 +392,7 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 
 - **RV 改用新类型**：`SceneDelegate` 建窗口、持有协调器、销毁 scene 的代码换成 `SceneCoordinator`；`FileController` 为文件开新窗口改走 `AppCoordinator` 的路由。
 - **状态恢复**：把 Codable 路由存进 scene 的 `stateRestorationActivity`，重连时还原，对应 AppKit 端的 `StateRestoration` trait。RV 目前用不上。
+- **容器替换内容时的同类情形**：导航的 `.set`、标签页的 `.set`、`embed` 的新内容若正好是旧内容协调器的子节点，仍可能随它一起被剪掉。0.1.0 就是这样，要先想清楚容器里的内容归谁管。
 - **按路由开新窗口**：让 `openScene` 直接接收新 scene 的初始路由，由库编码进 `NSUserActivity`。与状态恢复共用一套编码，一起做更合适。
 
 ## 决策日志
@@ -400,7 +406,9 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 | 2026-12-27 | 转场按作用的对象统一 | 否了给 scene 另写一个转场结构体（`none`、`multiple`、`route` 等要重写一遍），也否了照 AppKit 端加第二个泛型参数（现有的 `Transition<X>` 全部要改） |
 | 2026-12-27 | 保留旧参数名作弃用别名 | RV 与 README 各有一处直接写了参数名，别名让它们照常编译 |
 | 2026-12-27 | 用断开通知判断 scene 是否还在 | 小实验查明刚连接时激活状态也是 `unattached` |
-| 2026-12-27 | 请求以闭包释放为结束信号 | 小实验查明成功时没有回调，但错误处理闭包总会被释放；否了计时器 |
+| 2026-12-27 | 请求以闭包释放为结束信号 | 小实验查明成功时没有回调，但错误处理闭包总会被释放；否了只靠计时器 |
 | 2026-12-27 | Accepted | 用户批准；每步交给 subagent，四步依次做；同意用 iPad 模拟器验收开、关窗口 |
 | 2026-12-27 | 关闭只跟着系统走 | iPad 模拟器上查明后台的 scene 收到关闭请求后仍连着；协调器不提前离开，免得窗口还在、协调器先没了。写进文档注释 |
 | 2026-12-27 | 等旧呈现时看状态，不等回调 | 自审查出旧内容正在播关闭动画时 `.show` 提前结束；UIKit 对第二次关闭可能立刻调用 completion，所以改为看呈现是否还在，每种等待都有上限 |
+| 2026-12-27 | 窗口内容归 scene 协调器管 | 自审查出：弹出的流程接管窗口后，协调器随旧内容被释放，界面还在、按钮没反应。否了「剪枝时把还在屏上的子节点交给祖父」：会把不显示界面的辅助协调器也留下来 |
+| 2026-12-27 | 请求加 10 秒兜底 | 释放闭包只在新系统上实测过，库支持到 iOS 15；兜底只持弱引用，不影响正常收尾 |
