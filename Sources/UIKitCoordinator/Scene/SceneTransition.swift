@@ -112,8 +112,10 @@ extension Transition where Target: UIWindowScene {
     /// Asks the system to close the scene for good, together with its session.
     ///
     /// The transition completes once the system has dealt with the request. The scene
-    /// disconnects right after that, and its `SceneCoordinator` leaves its parent then. Where
-    /// scenes cannot be closed, for example on an iPhone, this logs a warning and completes.
+    /// disconnects after that, on an iPad about a second later, and its `SceneCoordinator` leaves
+    /// its parent then. iPadOS can keep a scene that is in the background connected for much
+    /// longer. Where scenes cannot be closed, for example on an iPhone, this logs a warning and
+    /// completes.
     ///
     public static func close() -> Self {
         Self { context, completion in

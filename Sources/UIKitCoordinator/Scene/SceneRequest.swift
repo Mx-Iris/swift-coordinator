@@ -9,8 +9,8 @@ import SwiftCoordinator
 ///
 /// UIKit reports only errors. It says nothing when a request succeeds, but releases the error
 /// handler either way once it is done with the request: after a new scene has connected, and
-/// shortly before a scene that is closed disconnects. So the end of a request is an error or the
-/// release of the handler, whichever comes first.
+/// before a scene that is closed disconnects. So the end of a request is an error or the release
+/// of the handler, whichever comes first.
 ///
 @MainActor
 package enum SceneRequest {

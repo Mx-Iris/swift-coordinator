@@ -88,9 +88,11 @@ extension Transition where Target: UIApplication {
     /// `SceneTransition.close()` on that scene, and leaves the others as they are.
     ///
     /// The transition completes once the system has dealt with the request. The scene disconnects
-    /// right after that, and its `SceneCoordinator` leaves its parent then. Closing a scene that
-    /// has disconnected already completes too. Where scenes cannot be closed, for example on an
-    /// iPhone, this logs a warning and completes.
+    /// after that, on an iPad about a second later, and its `SceneCoordinator` leaves its parent
+    /// then. iPadOS can keep a scene that is in the background connected for much longer; activate
+    /// it first to have it closed at once. Closing a scene that has disconnected already completes
+    /// too. Where scenes cannot be closed, for example on an iPhone, this logs a warning and
+    /// completes.
     ///
     /// - Parameter presentable: The scene, or its coordinator.
     ///

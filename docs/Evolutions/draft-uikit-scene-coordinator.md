@@ -39,7 +39,7 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 
 - **小实验：转场按「作用的对象」统一，类型上成不成立** —— 做法：把 `Transition` 的参数放宽成任意对象，三种协调器各约束成 `UIViewController`、`UIWindowScene`，或直接用 `UIApplication`；结论：成立，iOS 15、tvOS 15、visionOS 1 都编得过，`context.viewController` 可以原样保留；证据：`swiftc -typecheck -swift-version 6` 三个平台都没有报错。
 - **小实验：旧的泛型参数名还能不能用** —— 做法：给 `Transition` 加一个弃用的 `typealias ViewController = Target`；结论：能，`extension Transition where ViewController == X` 照常编译，只多一条带自动修正的警告；证据：同上，退出码 0。
-- **小实验：系统怎样回应打开、激活、关闭 scene 的请求** —— 做法：一个最小 app，在 Mac Catalyst 27.2 与 iPhone 模拟器 26.5、27.2 上依次请求并记时间；结论如下，两个系统版本、清单里开不开多窗口，结果都一致：
+- **小实验：系统怎样回应打开、激活、关闭 scene 的请求** —— 做法：一个最小 app，在 Mac Catalyst 27.2、iPhone 模拟器 26.5 与 27.2、iPad 模拟器 27.2 上依次请求并记时间；结论如下，iPhone 的两个系统版本、清单里开不开多窗口，结果都一致：
 
   | 情形 | 系统的回应 |
   |---|---|
@@ -47,10 +47,13 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
   | Catalyst 打开 | 成功没有回调；约 10 毫秒后新 scene 连接 |
   | Catalyst 关闭 | 成功没有回调；约 10 毫秒后先 `didDiscardSceneSessions`，再断开 |
   | Catalyst 关闭一个已经关掉的 | 没有错误，也没有任何通知 |
-  | 以上全部 | **请求处理完，UIKit 就释放错误处理闭包**：打开是在新 scene 连接之后，关闭是在断开之前约 10 毫秒 |
+  | iPad 打开 | 约 0.2 秒后新 scene 连接，激活后请求才算处理完 |
+  | iPad 关闭前台的 scene | 约 1 秒后断开 |
+  | iPad 关闭后台的 scene | 请求立即算处理完，但 10 秒后仍连着 |
+  | 以上全部 | **请求处理完，UIKit 就释放错误处理闭包**：打开是在新 scene 连接之后，关闭是在断开之前 |
 
   同时看到：`willConnect` 时 scene 的激活状态是 `unattached`，和断开后一样，所以不能用它判断 scene 是否还在；断开后只要没有别的强引用，scene delegate 与窗口随即释放。
-- **推测，未验证**：iPad 上的回应与 Catalyst 相同。步骤 3 在 iPad 模拟器上核对。
+- **关掉 iPad 上唯一的前台 scene 后，app 进入后台**，几秒内会被挂起；另一个 scene 不会自动来到前台。
 
 ## 提议方案
 
@@ -235,7 +238,7 @@ extension Transition where Target: UIApplication {
 - `context.window` 靠 `SceneCoordinator` 建立时在 scene 上留的弱引用查到。转场只拿得到作用的对象，而一个 scene 可以有多个窗口，`keyWindow` 可能是键盘或 app 自己的浮层窗口。
 - `openScene` 与 `activateScene` 在 iOS 17 起用 `activateSceneSession(for:errorHandler:)`，更早的系统用 `requestSceneSessionActivation(_:userActivity:options:errorHandler:)`。旧系统不能指定 `role`，传 `.windowApplication` 以外的值时记警告并收尾，不打开窗口。
 - 三种 app 转场都不列 `presentables`：归谁管由 scene delegate 的 `addChild` 决定，被关闭的协调器也不能因为持有而留在树里。
-- `closeScene` 的参数是正在执行转场的协调器自己的子节点时，completion 之后它才离开父节点，顺序由断开通知决定；两者都不依赖对方。
+- 关闭的 completion 到来时，协调器通常还在父节点下，要等 scene 真正断开才离开。iPadOS 可以让后台的 scene 继续连着，这时它的协调器也留着：协调器的去留始终跟着 scene。
 
 ### 协调器
 
@@ -353,7 +356,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - `activateScene`、`closeScene` 作用在指定的 scene 上，别的不受影响
      - 不支持多窗口的设备上，三者都记警告，`.multiple` 的下一步照常执行
      - 关闭一个已经断开的 scene 照常收尾
-   - 验收：`TestHost`（Catalyst，多窗口）→ 退出码 0；最小 app 在 iPhone 模拟器（26.5、27.2）上触发三条路由 → 每条的 completion 都到、app 没退出；在 iPad 模拟器上开、关各一次 → 新窗口出现，关闭后 `AppCoordinator` 的子节点减一
+   - 验收：`TestHost`（Catalyst，多窗口）→ 退出码 0；最小 app 在 iPhone 模拟器（26.5、27.2）上触发三条路由 → 每条的 completion 都到、app 没退出；在 iPad 模拟器上打开、激活、关闭前台的那个各一次 → 新窗口出现，关闭后 `AppCoordinator` 的子节点减一
    - 证据：
 4. **Rx 入口与文档** —— 改动地图标步骤 4 的各行
    - 依赖：步骤 3
@@ -397,3 +400,4 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 | 2026-12-27 | 用断开通知判断 scene 是否还在 | 小实验查明刚连接时激活状态也是 `unattached` |
 | 2026-12-27 | 请求以闭包释放为结束信号 | 小实验查明成功时没有回调，但错误处理闭包总会被释放；否了计时器 |
 | 2026-12-27 | Accepted | 用户批准；每步交给 subagent，四步依次做；同意用 iPad 模拟器验收开、关窗口 |
+| 2026-12-27 | 关闭只跟着系统走 | iPad 模拟器上查明后台的 scene 收到关闭请求后仍连着；协调器不提前离开，免得窗口还在、协调器先没了。写进文档注释 |
