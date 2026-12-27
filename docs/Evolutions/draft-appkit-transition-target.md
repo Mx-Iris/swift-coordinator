@@ -35,7 +35,7 @@ RV 另有三组自己的转场扩展（导航、标签页、导出），以及�
 
 ### 内容控制器什么时候读
 
-`Context.viewController` 在没有显式给出时，读取那一刻回退到窗口控制器的 `contentViewController`，所以 `.multiple` 的后一步看得到前一步装上的内容。改形之后这条性质要保住。
+`Context.viewController` 在没有显式给出时，读取那一刻回退到窗口控制器的 `contentViewController`。但窗口协调器执行转场时，会把当时的内容控制器显式传进去，一串 `.multiple` 从头用到尾。所以 0.2.0 里 `.multiple(.show(B), .present(page, …))` 只有在窗口原本没有内容时才从 B 弹出，否则从已经离开窗口的旧内容弹出。改形之后一律执行到那一步才读。
 
 ### 验证过什么
 
@@ -179,7 +179,11 @@ extension Transition where Target: NSNavigationController {
 | `extension Transition where WindowController: W` | `where Target: W` |
 | `transition.perform(on: nil, in: x, with:completion:)` | `transition.perform(on: x, with:completion:)` |
 | `.perform(transition, on: window, in: x)` | `.perform(transition, on: x)` 或 `on: window` |
+| 窗口协调器里的 `.embed(…)`、`.transition(to:in:)`、`.removeEmbedded(…)` | `.perform(.embed(…), on: contentViewController)` |
+| 自己实现 `TransitionProtocol`，或对它泛型的代码 | 关联类型改成 `Target`，`perform(on:with:completion:)` |
 | 直接继承 `Coordinator<Route, AppTransition>` | 继承 `AppCoordinator<Route>`，或直接实现 `Router` |
+
+行为变化：窗口协调器的一串转场里，`.show(_:)` 之后的 `present`、`dismiss` 作用在新内容上，见「内容控制器什么时候读」。
 
 UIKit 端只多一个重载，已有代码不受影响。
 
@@ -231,7 +235,7 @@ C1. **检查点：全平台** —— 依赖：步骤 3
      - 分栏、导出步骤、弹出层的行为不变
    - 验收：RV 的 macOS scheme 编译 → 退出码 0；`RuntimeViewerAppUITests` 失败的条目不多于改动前
    - 证据：
-5. **发布 0.3.0** —— 排在 RV 3.1.0 发布之后，发布前再请用户确认
+5. **发布 0.3.0** —— 排在 RV 3.1.0 发布之后，发布前再请用户确认；README 的依赖版本届时改成 0.3.0
    - 依赖：步骤 4
    - 验收：空目录新建一个依赖 `from: "0.3.0"` 的包，声明一个窗口协调器并编译 → 退出码 0
    - 证据：

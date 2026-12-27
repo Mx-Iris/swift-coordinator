@@ -14,7 +14,7 @@ It is the successor of [CocoaCoordinator](https://github.com/Mx-Iris/CocoaCoordi
 Minor releases before 1.0 can contain breaking changes, so stay on one:
 
 ```swift
-.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.3.0"))
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.2.0"))
 ```
 
 To use a version that is not released yet, depend on `branch: "main"` instead.
@@ -408,7 +408,7 @@ The `alert` overloads also take an `NSSavePanel` or `NSOpenPanel`. `.present(…
 The windows of `SceneCoordinator`s can come back after a relaunch, content included, through AppKit's window restoration. This is behind the `StateRestoration` package trait, which is off by default and adds a dependency on [FrameworkToolbox](https://github.com/Mx-Iris/FrameworkToolbox):
 
 ```swift
-.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.3.0"), traits: ["StateRestoration"])
+.package(url: "https://github.com/Mx-Iris/swift-coordinator", .upToNextMinor(from: "0.2.0"), traits: ["StateRestoration"])
 ```
 
 Give the scene a `restorationIdentifier`, make its route `Codable`, and tell it which route rebuilds its current content. That is the route that leads to the current state, not necessarily the last one triggered:

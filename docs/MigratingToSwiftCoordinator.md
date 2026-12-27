@@ -195,6 +195,7 @@ On UIKit nothing changes. On AppKit, `Transition` has one generic parameter inst
 | `context.viewController` in a transition for a window | `context.windowController.contentViewController` |
 | `transition.perform(on: nil, in: viewController, with:completion:)` | `transition.perform(on: viewController, with:completion:)` |
 | `.perform(transition, on: windowController, in: viewController)` | `.perform(transition, on: windowController)` or `.perform(transition, on: viewController)`, whichever the transition is for |
+| `associatedtype` `WindowController` and `ViewController` of `TransitionProtocol`, in a type of your own or in generic code | `Target`, and `perform(on:with:completion:)`. A generic subclass of `ViewCoordinator` needs `where MyTransition.Target: NSViewController`, one of `SceneCoordinator` `where MyTransition.Target: NSWindowController` |
 | A subclass of `Coordinator<MyRoute, AppTransition>` | A subclass of `AppCoordinator<MyRoute>`, or a type that conforms to `Router` when it only hands routes on. `Coordinator` itself can no longer be subclassed outside the library |
 
 ### Containers inside a window
@@ -209,7 +210,18 @@ The coordinator of a window could perform the transitions of a split or tab view
 .perform(.set(sidebar: sidebarCoordinator, content: editorCoordinator, inspector: inspectorCoordinator), on: splitViewController)
 ```
 
-`present`, `presentOnRoot`, `dismiss` and `dismissToRoot` need no such change. They work on any content, and still start at what the window shows when they are performed.
+The same goes for `embed(_:in:)`, `transition(to:in:options:)` and `removeEmbedded(_:)`, which belong to the view controller that contains the view:
+
+```swift
+.perform(.embed(detailCoordinator, in: detailView), on: contentViewController)
+```
+
+`present`, `presentOnRoot`, `dismiss` and `dismissToRoot` need no such change. They work on any content.
+
+### What behaves differently
+
+- **In the coordinator of a window, `present` and `dismiss` use the content the window has when their turn comes.** Before, the coordinator read the content once, before the first step of a `.multiple` chain. So `.multiple(.show(newContent), .present(page, mode: .sheet))` presented from the content that had just been replaced, unless the window had none before. Now it presents from the new content, and `.dismiss()` after `.show(_:)` closes what the new content presents.
+- **`dismiss` in a window without content logs a warning.** It completes as before.
 
 ## From swift-coordinator 0.1.0
 

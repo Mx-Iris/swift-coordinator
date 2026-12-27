@@ -218,8 +218,11 @@ final class KeptSceneCoordinator: SceneCoordinator<TestRoute, SceneTransition> {
 
 @MainActor
 final class TestAppCoordinator: AppCoordinator<TestRoute> {
+    /// The routes whose transition has been performed.
+    private(set) var performedRoutes: [TestRoute] = []
+
     override func prepareTransition(for route: TestRoute) -> AppTransition {
-        .none()
+        .perform { [weak self] in self?.performedRoutes.append(route) }
     }
 }
 

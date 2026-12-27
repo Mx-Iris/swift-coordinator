@@ -118,6 +118,18 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertFalse(windowController.isWindowLoaded)
     }
 
+    /// A window that was never loaded shows no popover and is in no tab group.
+    func testCleaningUpInAWindowThatWasNeverLoadedDoesNotLoadIt() {
+        let windowController = NSWindowController(windowNibName: "NeverLoadedWindow")
+        let sceneCoordinator = TestSceneCoordinator(windowController: windowController)
+        for transition in [SceneTransition.closePopoverInContextWindow(), .removeFromTabGroup()] {
+            var completionCount = 0
+            sceneCoordinator.performTransition(transition) { completionCount += 1 }
+            XCTAssertEqual(completionCount, 1)
+        }
+        XCTAssertFalse(windowController.isWindowLoaded)
+    }
+
     func testChildThatOverridesRemovabilityIsKeptAfterTheParentsTransition() {
         let parentCoordinator = TestViewCoordinator()
         let keptCoordinator = KeptViewCoordinator()
@@ -586,6 +598,20 @@ final class CoordinatorTests: XCTestCase {
 
     // MARK: Transition context
 
+    /// Before the initializer returns, as for the other coordinators.
+    func testAppCoordinatorPerformsItsInitialRouteAndTransition() {
+        XCTAssertEqual(TestAppCoordinator(initialRoute: .initial).performedRoutes, [.initial])
+        XCTAssertEqual(TestAppCoordinator().performedRoutes, [])
+
+        var application: NSApplication?
+        let appCoordinator = TestAppCoordinator(initialTransition: AppTransition { context, completion in
+            application = context.application
+            completion()
+        })
+        XCTAssertTrue(application === NSApplication.shared)
+        XCTAssertEqual(appCoordinator.performedRoutes, [])
+    }
+
     func testContextHasWhatTheTransitionIsPerformedOn() {
         let viewController = TestViewController()
         let windowController = NSWindowController(window: nil)
@@ -620,6 +646,22 @@ final class CoordinatorTests: XCTestCase {
 
         SceneTransition.dismiss().perform(on: windowController, with: .default, completion: nil)
         XCTAssertEqual(contentViewController.presentedViewControllers ?? [], [])
+    }
+
+    /// The window has other content when the chain starts, which must not be presented from.
+    func testSceneCoordinatorPresentsFromTheContentAnEarlierStepHasShown() {
+        let windowController = OffscreenWindowController()
+        let previousContent = windowController.contentViewController
+        let sceneCoordinator = TestSceneCoordinator(windowController: windowController)
+        let newContent = TestViewController()
+        let presentedViewController = TestViewController()
+
+        sceneCoordinator.performTransition(
+            .multiple(.show(newContent), .present(presentedViewController, mode: .animator(TestPresentationAnimator())))
+        )
+
+        XCTAssertNotNil(previousContent)
+        XCTAssertTrue(presentedViewController.presentingViewController === newContent)
     }
 
     /// The content is read when a step is performed, so a later step of a `.multiple` chain
