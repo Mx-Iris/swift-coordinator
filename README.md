@@ -469,6 +469,7 @@ Only the system creates scenes. `.openScene()` asks it for one, and the scene de
 - **Disconnected does not mean closed.** The system also disconnects scenes in the background to reclaim memory. Either way the scene coordinator removes its children and leaves its parent. When the user comes back, the system connects a new scene, and the scene delegate creates a new coordinator for it. Do not keep the old one: it keeps the window and its content in memory.
 - **Requests can be refused.** An iPhone does not open, activate or close scenes on request. The library then logs a warning and completes the transition, so the next step of `.multiple` still runs.
 - **A closed scene disconnects after the transition has completed.** On an iPad that takes about a second, but can take much longer when the scene is in the background. The coordinator stays with its scene until then. To have a background scene closed at once, activate it first.
+- **In an app extension**, `AppCoordinator` and the `.close()` of a scene are not available, because an extension has no `UIApplication`. The rest of the library is.
 
 An app that makes its window itself can do without a `SceneCoordinator`: it keeps the coordinator of the content, and calls `libraryCoordinator.setRoot(for: window)`.
 

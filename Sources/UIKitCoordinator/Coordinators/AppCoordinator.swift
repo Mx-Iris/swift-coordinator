@@ -19,6 +19,12 @@ import CoordinatorSupport
 ///
 /// From then on this coordinator retains it, until its scene disconnects.
 ///
+/// Not available in app extensions, which have no application object.
+///
+@available(iOSApplicationExtension, unavailable)
+@available(macCatalystApplicationExtension, unavailable)
+@available(tvOSApplicationExtension, unavailable)
+@available(visionOSApplicationExtension, unavailable)
 @MainActor
 open class AppCoordinator<Route: Routable>: Coordinator<Route, AppTransition> {
     ///

@@ -12,7 +12,7 @@
 
 ## 摘要
 
-UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app 自己在 scene delegate 里拼。本提案补上另外两层：`SceneCoordinator` 管一个 `UIWindowScene` 和它的窗口，`AppCoordinator` 管整个 app 的多个 scene，并负责打开、激活、关闭它们。两端从此同是三层结构。已有代码照常编译，发 0.2.0。
+UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app 自己在 scene delegate 里拼。本提案补上另外两层：`SceneCoordinator` 管一个 `UIWindowScene` 和它的窗口，`AppCoordinator` 管整个 app 的多个 scene，并负责打开、激活、关闭它们。两端从此同是三层结构。已有的协调器与路由不用改，个别转场扩展要加约束，发 0.2.0。
 
 ## 动机
 
@@ -73,7 +73,7 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 
 - 在 scene delegate 收到 scene 时建立，持有这个 scene 和它的 `UIWindow`。窗口默认由库创建；app 要用自己的窗口子类、或在显示前先配置窗口，就传进来。
 - 初始路由在 `init` 里同步执行，窗口第一次显示时已有内容。
-- `.show(_:)` 把内容设成窗口的根并让窗口可见，名字与 AppKit 端一致，规则沿用 `setRoot(for:)`：旧内容弹出的东西一并关掉，新内容收到 `presented(from:)`；全部关完才算结束。
+- `.show(_:)` 把内容设成窗口的根并让窗口可见，名字与 AppKit 端一致，规则沿用 `setRoot(for:)`：旧内容弹出的东西一并关掉，新内容收到 `presented(from:)`；全部关完才算结束，用户刚点了关闭、动画还在播的也等。
 - `present`、`presentOnRoot`、`dismiss`、`dismissToRoot` 也能直接用，作用在窗口的根控制器上；窗口还没有根时记警告并收尾。
 - `.close()` 请求系统关闭这个 scene。
 
@@ -122,7 +122,7 @@ UIKit 端现在只有管视图控制器的协调器，窗口和 scene 由 app �
 | `Sources/UIKitCoordinator/Coordinators/SceneCoordinator.swift` | 新增 | 见详细设计 | 管一个 scene | 2 |
 | `Sources/UIKitCoordinator/Scene/SceneTransition.swift` | 新增 | `show`、`present` 一族、`close` | 同上 | 2 |
 | `Sources/UIKitCoordinator/Scene/SceneRequest.swift` | 新增 | 打开、激活、关闭请求的收尾 | 三种请求共用 | 2 |
-| `Sources/UIKitCoordinator/Protocols/ViewPresentable.swift` | 改 | `setRoot(for:)` 多一个带 completion 的内部版本 | `.show(_:)` 要等旧内容关完 | 2 |
+| `Sources/UIKitCoordinator/Protocols/ViewPresentable.swift`、`Utils/ReplacedPresentation.swift` | 改、新增 | `setRoot(for:)` 多一个带 completion 的内部版本；等旧呈现真正结束 | `.show(_:)` 要等旧内容关完 | 2 |
 | `Sources/UIKitCoordinator/Scene/UIWindowScene+CoordinatorWindow.swift` | 新增 | 从 scene 找到协调器的窗口 | 转场只拿得到 scene | 2 |
 | `Sources/UIKitCoordinator/Coordinators/AppCoordinator.swift` | 新增 | 见详细设计 | 管多个 scene | 3 |
 | `Sources/UIKitCoordinator/App/AppTransition.swift` | 新增 | `openScene`、`activateScene`、`closeScene` 与请求的收尾 | 同上 | 3 |
@@ -280,6 +280,7 @@ open class AppCoordinator<Route: Routable>: Coordinator<Route, AppTransition> {
 
 - `Coordinator` 的构造器不公开：作用的对象由子类决定，直接继承它没有意义。
 - 传入的 `window` 不属于这个 scene 时触发 `precondition`，这是写错代码。
+- `AppCoordinator` 与 `SceneTransition.close()` 用到 `UIApplication.shared`，标成在 app extension 里不可用；其余部分在 extension 里照常可用。
 - `UIWindowSceneDelegate.window` 仍由 app 决定设不设；README 的示例会设，因为部分第三方 SDK 从那里找窗口。
 
 ### 调用点
@@ -311,7 +312,8 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
 
 ### 源码兼容性（source compatibility）
 
-- 已有的协调器、转场、路由不用改。
+- 已有的协调器、路由和内置转场的用法不用改。
+- 不带约束的 `extension Transition { … }`，里面用到 `.present`、`.dismiss`、`.show`、`.embed` 或 `context.viewController` 的，要加 `where Target: UIViewController`，不加编不过。RV 没有这种写法。
 - `extension Transition where ViewController …` 照常编译，多一条弃用警告，可以自动修正为 `Target`。
 - 对 `TransitionProtocol` 泛型的代码要改：`where X.ViewController …` 改成 `X.Target`；泛型的 `ViewCoordinator` 子类补上 `where X.Target: UIViewController`。自己实现 `TransitionProtocol` 的类型，只有明写了 `ViewController` 的才要改名。已知没有这样的下游。
 - `ViewCoordinator` 多了一层父类，子类的 `override` 不受影响。
@@ -401,3 +403,4 @@ C1. **检查点：全平台** —— 依赖：步骤 4
 | 2026-12-27 | 请求以闭包释放为结束信号 | 小实验查明成功时没有回调，但错误处理闭包总会被释放；否了计时器 |
 | 2026-12-27 | Accepted | 用户批准；每步交给 subagent，四步依次做；同意用 iPad 模拟器验收开、关窗口 |
 | 2026-12-27 | 关闭只跟着系统走 | iPad 模拟器上查明后台的 scene 收到关闭请求后仍连着；协调器不提前离开，免得窗口还在、协调器先没了。写进文档注释 |
+| 2026-12-27 | 等旧呈现时看状态，不等回调 | 自审查出旧内容正在播关闭动画时 `.show` 提前结束；UIKit 对第二次关闭可能立刻调用 completion，所以改为看呈现是否还在，每种等待都有上限 |

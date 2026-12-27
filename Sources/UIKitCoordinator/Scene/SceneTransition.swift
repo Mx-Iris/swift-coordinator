@@ -117,6 +117,12 @@ extension Transition where Target: UIWindowScene {
     /// longer. Where scenes cannot be closed, for example on an iPhone, this logs a warning and
     /// completes.
     ///
+    /// Not available in app extensions, which have no application object to ask.
+    ///
+    @available(iOSApplicationExtension, unavailable)
+    @available(macCatalystApplicationExtension, unavailable)
+    @available(tvOSApplicationExtension, unavailable)
+    @available(visionOSApplicationExtension, unavailable)
     public static func close() -> Self {
         Self { context, completion in
             SceneRequest.close(context.windowScene, in: .shared, completion: completion)

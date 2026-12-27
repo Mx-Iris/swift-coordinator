@@ -5,7 +5,7 @@ swift-coordinator 0.1.0 replaces two libraries:
 - **CocoaCoordinator** (AppKit). The architecture is the same. The deprecated API is gone, and the modules have new names. See [From CocoaCoordinator](#from-cocoacoordinator).
 - **XCoordinator** (UIKit). The code is adapted from the unreleased 3.0 of XCoordinator and uses the vocabulary of the AppKit side, so more names have changed, and some behavior. See [From XCoordinator](#from-xcoordinator).
 
-Code that already uses swift-coordinator 0.1.0 needs few changes, if any. See [From swift-coordinator 0.1.0](#from-swift-coordinator-010).
+Code that already uses swift-coordinator 0.1.0 needs no change on AppKit. On UIKit, coordinators and routes stay as they are, but extensions of `Transition` and generic code may need a constraint. See [From swift-coordinator 0.1.0](#from-swift-coordinator-010).
 
 The library needs macOS 12, iOS 15, tvOS 15, Mac Catalyst 15 or visionOS 1, and Swift 6.4 (Xcode 27).
 
@@ -83,6 +83,7 @@ The table refers to that unreleased 3.0. In 2.x some of the old names differ, fo
 | XCoordinator | swift-coordinator |
 |---|---|
 | `extension Transition where RootViewController: …` | `extension Transition where Target: …` |
+| `extension Transition { … }` with view controller transitions of your own | `extension Transition where Target: UIViewController { … }`. A transition is not always performed on a view controller here, so `.present`, `.dismiss`, `.show`, `.embed` and `context.viewController` need the constraint |
 | `Transition(presentables: [], animationInUse: nil) { rootViewController, options, completion in … completion?() }` | `Transition { context, completion in … completion() }`, with `context.viewController` and `context.options` |
 | `animationInUse:` | `animation:` |
 | `ViewCoordinator(rootViewController:)` without an initial route | `ViewCoordinator(rootViewController:initialRoute: nil)`. `initialRoute` has no default value any more |
@@ -182,6 +183,7 @@ Nothing changes on AppKit. On UIKit, a transition can now be performed on a wind
 | 0.1.0 | Now |
 |---|---|
 | `extension Transition where ViewController: …` | `extension Transition where Target: …`. The old name still compiles, with a warning that offers the fix. It will be removed before 1.0 |
+| `extension Transition { … }` that uses `.present`, `.dismiss`, `.show`, `.embed` or one of their variants, or `context.viewController` | `extension Transition where Target: UIViewController { … }`. Without the constraint it does not compile, because these exist only for transitions on a view controller. `.multiple`, `.route`, `.trigger`, `.perform` and `.none` need none |
 | `where SomeTransition.ViewController == …` in code that is generic over `TransitionProtocol` | `where SomeTransition.Target == …`. The old name does not compile |
 | `class MyCoordinator<SomeTransition: TransitionProtocol>: ViewCoordinator<MyRoute, SomeTransition>` | Add `where SomeTransition.Target: UIViewController` |
 | A type of your own that implements `TransitionProtocol`, and names its `ViewController` | Name it `Target`. Where only `perform(on:with:completion:)` tells the type, there is nothing to change |

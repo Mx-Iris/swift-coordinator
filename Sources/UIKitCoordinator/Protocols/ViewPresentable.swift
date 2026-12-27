@@ -47,17 +47,20 @@ extension ViewPresentable {
     }
 
     ///
-    /// Like `setRoot(for:)`, and calls `completion` once everything it dismisses has been
-    /// dismissed and the new root is in place: before returning when there is nothing to
-    /// dismiss.
+    /// Like `setRoot(for:)`, and calls `completion` once everything the previous root presented is
+    /// gone and the new root is in place: before returning when there was nothing. That includes
+    /// what was being dismissed already, by the user for example.
     ///
     /// The presentable is the root of the window, and has been told, when this method returns.
     ///
     func setRoot(for window: UIWindow, completion: @escaping PresentationHandler) {
         let newRoot = viewController
         let previousRoot = window.rootViewController === newRoot ? nil : window.rootViewController
+        // Both before anything changes. They can be the same one.
+        let newRootPresentation = newRoot.presentingViewController.flatMap(ReplacedPresentation.init(startedBy:))
+        let previousRootPresentation = previousRoot.flatMap(ReplacedPresentation.init(startedBy:))
 
-        // This method, and each dismissal it starts.
+        // This method, and each presentation that ends.
         var pendingStepCount = 1
         let endStep: PresentationHandler = {
             pendingStepCount -= 1
@@ -74,26 +77,19 @@ extension ViewPresentable {
         }
 
         // Before it becomes the root, because UIKit takes what it dismisses off the screen. It
-        // may do so only after this method has returned, and then the root has to be set again.
-        if let presentingViewController = newRoot.presentingViewController {
-            weak let presentationWindow = newRoot.viewIfLoaded?.window
+        // may do so only after this method has returned, at the end of an animation for example,
+        // and then the root has to be set again.
+        if let newRootPresentation {
             pendingStepCount += 1
-            let dismissalCompletion = FallbackCompletion(endStep)
-            presentingViewController.dismiss(animated: false) {
+            newRootPresentation.end {
                 removePreviousRootView()
                 Task {
-                    // On Mac Catalyst a sheet has a window of its own, which takes the view off the
-                    // screen once more when it is released, soon after the dismissal has completed.
-                    var lookCount = 0
-                    while presentationWindow != nil, presentationWindow !== window, lookCount < 100 {
-                        lookCount += 1
-                        try? await Task.sleep(nanoseconds: 10_000_000)
-                    }
+                    await newRootPresentation.waitUntilWindowIsReleased()
                     if window.rootViewController === newRoot, newRoot.viewIfLoaded?.window !== window {
                         window.rootViewController = nil
                         window.rootViewController = newRoot
                     }
-                    dismissalCompletion.fulfill()
+                    endStep()
                 }
             }
         }
@@ -104,12 +100,11 @@ extension ViewPresentable {
 
         // What the outgoing root presented stays in the window otherwise, and keeps that root
         // alive.
-        if let previousRoot, let presentedViewController = previousRoot.presentedViewController, !presentedViewController.isBeingDismissed {
+        if let previousRootPresentation, previousRootPresentation.presentedViewController !== newRootPresentation?.presentedViewController {
             pendingStepCount += 1
-            let dismissalCompletion = FallbackCompletion(endStep)
-            previousRoot.dismiss(animated: false) {
+            previousRootPresentation.end {
                 removePreviousRootView()
-                dismissalCompletion.fulfill()
+                previousRootPresentation.waitUntilWindowIsHidden(completion: endStep)
             }
         }
         endStep()
