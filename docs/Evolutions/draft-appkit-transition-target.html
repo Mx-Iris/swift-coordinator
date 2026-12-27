@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Draft - AppKit 端的 Transition 改成单个参数</title>
+<style id="proposal-page-style">
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
+   previews run sandboxed and read only the previewed file, so each page carries a copy in
+   <style id="proposal-page-style">, written by sync_proposal_styles.py (evolution skill).
+   Edit ProposalPage.css, then run the script; never edit the copy inside a page.
+   Page-specific rules go in a separate <style> block in the page, never here. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Hierarchy trees: nested ul/li drawn with connector lines; never a text tree in a pre */
+.tree { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 10px 14px; margin: 12px 0;
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { position: relative; margin: 0; padding: 3px 0; }
+.tree li li { padding-left: 24px; }
+.tree li li::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--kept); }
+.tree li li:last-child::before { bottom: auto; height: 15px; }
+.tree li li::after { content: ""; position: absolute; left: 8px; top: 15px; width: 12px; border-top: 1px solid var(--kept); }
+.tree .node { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; border: 1.2px solid var(--kept); background: var(--kept-fill); }
+.tree .node-added { border: 1.5px solid var(--added); background: var(--added-fill); }
+.tree .node-changed { border: 1.5px solid var(--changed); background: var(--changed-fill); }
+.tree .node-removed { border: 1.5px dashed var(--removed); background: var(--removed-fill); text-decoration: line-through; }
+.tree .node-moved { border: 1.5px solid var(--moved); background: var(--moved-fill); }
+.tree .type { color: var(--secondary); }
+.tree .note { margin-left: 10px; font-size: 11.5px; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
+  <h1><span class="proposal-number">Draft</span> AppKit 端的 Transition 改成单个参数</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-28</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>draft-appkit-transition-target.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+<h2>摘要</h2>
+<p>AppKit 端的 <code>Transition&lt;WindowController, ViewController&gt;</code> 改成 <code>Transition&lt;Target&gt;</code>，与 UIKit 端同形：参数就是转场作用的那个对象，视图控制器、窗口控制器或 app。声明里不再出现 <code>Void</code>，上下文里的对象不再是可选值，用错地方由编译器拦下。这是破坏性改动，随 0.3.0 发布，发布排在 RV 3.1.0 之后。</p>
+</section>
+
+<section id="architecture">
+<h2>架构图</h2>
+<ul class="legend"><li><i class="swatch swatch-added"></i>新增</li><li><i class="swatch swatch-changed"></i>修改</li><li><i class="swatch swatch-removed"></i>删除</li><li><i class="swatch swatch-kept"></i>不变</li></ul>
+<div class="figure">
+<svg viewBox="0 0 1000 350" role="img" aria-label="The parameters of Transition before and after">
+<rect class="group" x="10" y="10" width="480" height="330" rx="10"/><text class="group-label" x="22" y="30">0.2.0</text>
+<rect class="group" x="510" y="10" width="480" height="330" rx="10"/><text class="group-label" x="522" y="30">now</text>
+<rect class="box-removed" x="30" y="46" width="440" height="66" rx="6"/><text x="42" y="66">Transition&lt;WindowController, ViewController&gt;</text><text class="caption" x="42" y="84">context.windowController: WindowController?</text><text class="caption" x="42" y="101">context.viewController: ViewController?</text>
+<rect class="box-added" x="530" y="46" width="440" height="66" rx="6"/><text x="542" y="66">Transition&lt;Target&gt;</text><text class="caption" x="542" y="84">context.target: Target, never nil</text><text class="caption" x="542" y="101">viewController, windowController or application by type</text>
+<rect class="box-kept" x="30" y="140" width="440" height="50" rx="6"/><text x="42" y="160">ViewCoordinator</text><text class="caption" x="42" y="178">Transition&lt;Void, X&gt;</text>
+<rect class="box-changed" x="530" y="140" width="440" height="50" rx="6"/><text x="542" y="160">ViewCoordinator</text><text class="caption" x="542" y="178">Transition&lt;X&gt;</text>
+<path class="arrow" d="M 470 165 L 530 165"/>
+<rect class="box-kept" x="30" y="206" width="440" height="50" rx="6"/><text x="42" y="226">SceneCoordinator</text><text class="caption" x="42" y="244">Transition&lt;W, X&gt;</text>
+<rect class="box-changed" x="530" y="206" width="440" height="50" rx="6"/><text x="542" y="226">SceneCoordinator</text><text class="caption" x="542" y="244">Transition&lt;W&gt;</text>
+<path class="arrow" d="M 470 231 L 530 231"/>
+<rect class="box-kept" x="30" y="272" width="440" height="50" rx="6"/><text x="42" y="292">AppCoordinator</text><text class="caption" x="42" y="310">Transition&lt;Void, Void&gt;</text>
+<rect class="box-changed" x="530" y="272" width="440" height="50" rx="6"/><text x="542" y="292">AppCoordinator</text><text class="caption" x="542" y="310">Transition&lt;NSApplication&gt;</text>
+<path class="arrow" d="M 470 297 L 530 297"/>
+</svg>
+</div>
+<p class="figure-caption">三种协调器各用什么转场。</p>
+<div class="figure">
+<svg viewBox="0 0 1000 250" role="img" aria-label="A chain of transitions in the coordinator of a window">
+<rect class="box-kept" x="20" y="20" width="300" height="66" rx="6"/><text x="32" y="40">SceneCoordinator</text><text class="caption" x="32" y="58">performs a .multiple chain</text><text class="caption" x="32" y="75">on its window controller</text>
+<rect class="box-kept" x="400" y="20" width="580" height="52" rx="6"/><text x="412" y="40">.show(splitViewController)</text><text class="caption" x="412" y="58">on the window controller</text>
+<path class="arrow" d="M 320 46 L 400 46"/>
+<rect class="box-added" x="400" y="100" width="580" height="52" rx="6"/><text x="412" y="120">.perform(.set(sidebar:...), on: splitViewController)</text><text class="caption" x="412" y="138">on the split view controller, checked by the compiler</text>
+<path class="arrow" d="M 690 72 L 690 100"/>
+<rect class="box-changed" x="400" y="180" width="580" height="52" rx="6"/><text x="412" y="200">.present(page, mode: .sheet)</text><text class="caption" x="412" y="218">on the content the window has by then</text>
+<path class="arrow" d="M 690 152 L 690 180"/>
+</svg>
+</div>
+<p class="figure-caption">窗口协调器的一串转场，各步作用在谁身上。</p>
+<p>库的接口改动，不涉及界面布局，没有界面原型图。</p>
+</section>
+
+<section id="proposal">
+<h2>提议方案</h2>
+
+<ul>
+<li><strong>一个参数，就是作用的对象。</strong><div class="table-wrap">
+<table>
+<thead><tr><th>协调器</th><th>作用的对象</th><th>转场的名字</th></tr></thead>
+<tbody>
+<tr><td><code>ViewCoordinator</code></td><td><code>NSViewController</code> 或其子类</td><td><code>BasicViewTransition</code>、<code>SplitTransition</code>、<code>TabTransition</code>，或 <code>Transition&lt;X&gt;</code></td></tr>
+<tr><td><code>SceneCoordinator</code></td><td><code>NSWindowController</code> 或其子类</td><td><code>SceneTransition</code>，或 <code>Transition&lt;X&gt;</code></td></tr>
+<tr><td><code>AppCoordinator</code></td><td><code>NSApplication</code></td><td><code>AppTransition</code></td></tr>
+</tbody>
+</table>
+</div>
+</li>
+<li><strong>上下文里的对象一定存在。</strong> <code>context.target</code> 不是可选值；另按类型提供 <code>context.viewController</code>、<code>context.windowController</code>、<code>context.application</code>。</li>
+<li><strong>窗口上照样能弹出和关闭。</strong> <code>present</code>、<code>presentOnRoot</code>、<code>dismiss</code>、<code>dismissToRoot</code> 对窗口也可用，从窗口当时的内容控制器发起，执行到那一步才去读。窗口没有内容时记警告并收尾。</li>
+<li><strong>对内容控制器做专有转场，写明是哪个控制器</strong>：<code>.perform(.set(sidebar:…), on: splitViewController)</code>。两端都加上能简写的重载。</li>
+<li><strong>基类 <code>Coordinator</code> 不再对外开放继承</strong>，与 UIKit 端一致：作用的对象由三个子类提供，直接继承它没有意义。只转发路由、不做转场的类型直接实现 <code>Router</code>。</li>
+<li><strong>旧名字直接删掉</strong>：<code>ViewTransition&lt;X&gt;</code> 写 <code>Transition&lt;X&gt;</code>，<code>BasicSceneTransition</code> 写 <code>SceneTransition</code>。扩展里的旧参数名 <code>ViewController</code>、<code>WindowController</code> 标为不可用，只为给出改名提示。</li></ul>
+<div class="callout">
+<p class="callout-title">没问就定的假设</p>
+
+<ul>
+<li>上下文里不提供 <code>window</code>：读 <code>NSWindowController.window</code> 会触发加载，而有几处转场特意只看已加载的窗口，由写转场的人自己选。</li>
+<li><code>rootViewController</code> 与 <code>rootWindowController</code> 仍是具体类型；初始路由仍在 <code>init</code> 里同步执行；各处的执行顺序与引用强弱照旧，不顺手向 UIKit 端看齐。</li></ul>
+</div>
+<h3>非目标</h3>
+
+<ul>
+<li><strong>把两端的 <code>Transition</code> 合成一个类型</strong>：UIKit 端多出动画与参与者两项。合并不影响调用方，以后可以不破坏地做。</li>
+<li><strong>「按窗口当前内容」的转场</strong>（<code>performOnContent</code>）：用户选了指明控制器；同一件事不留两种写法。</li>
+<li><strong>正式迁移 RV</strong>：这里只在分支上试迁，证明接口够用。</li></ul>
+</section>
+
+<section id="map">
+<h2>改动地图</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+<tbody>
+<tr><td><code>Sources/AppKitCoordinator/Transitions/{Transition,TransitionProtocol}.swift</code></td><td><span class="tag tag-changed">改</span></td><td>单个 <code>Target</code>；<code>Context.target</code> 非可选；按类型提供的三个别名；旧参数名标不可用</td><td>形状本身</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/AppKitCoordinator/Transitions/Common/*.swift</code></td><td><span class="tag tag-changed">改</span></td><td><code>BasicViewTransition</code>、<code>SceneTransition</code>、<code>AppTransition</code>，新增 <code>SplitTransition</code>、<code>TabTransition</code>；删 <code>ViewTransition</code>、<code>BasicSceneTransition</code></td><td>与 UIKit 端同名</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/AppKitCoordinator/Transitions/Transition+{Init,Embed,SplitView,TabView,Global}.swift</code></td><td><span class="tag tag-changed">改</span></td><td>约束换成 <code>Target</code>，去掉判空；<code>perform(_:on:in:)</code> 改成 <code>perform(_:on:)</code></td><td>同上</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/AppKitCoordinator/Transitions/Transition+Window.swift</code></td><td><span class="tag tag-changed">改</span></td><td>约束换成 <code>Target</code>；新增窗口版的 <code>present</code> 一族</td><td>窗口也能弹出内容</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/AppKitCoordinator/Coordinators/{Coordinator,ViewCoordinator,SceneCoordinator,AppCoordinator}.swift</code></td><td><span class="tag tag-changed">改</span></td><td>基类持有转场的公共流程，子类提供作用的对象；基类构造器不公开</td><td>每个协调器都有确定的对象</td><td class="numeric">1</td></tr>
+<tr><td><code>Tests/AppKitCoordinatorTests/*.swift</code>、<code>Tests/RxCoordinatorTests/TestSupport.swift</code></td><td><span class="tag tag-changed">改</span></td><td>传 <code>nil</code> 的地方换成真实对象；测「没有上下文」的用例改测「窗口没有内容」</td><td>跟着改</td><td class="numeric">1</td></tr>
+<tr><td><code>Sources/{AppKitCoordinator,UIKitCoordinator}/Transitions/Transition+Init.swift</code></td><td><span class="tag tag-changed">改</span></td><td><code>perform(_:on:)</code> 加具体类型的重载</td><td>让简写推得出</td><td class="numeric">2</td></tr>
+<tr><td><code>Examples/AppKitExample/Coordinators/*.swift</code></td><td><span class="tag tag-changed">改</span></td><td>换成新名字</td><td>示例</td><td class="numeric">3</td></tr>
+<tr><td><code>README.md</code>、<code>docs/MigratingToSwiftCoordinator.md</code>、<code>CLAUDE.md</code></td><td><span class="tag tag-changed">改</span></td><td>两端统一的写法；从 0.2.0 升级的对照表；约束</td><td>文档</td><td class="numeric">3</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="impact">
+<h2>影响</h2>
+<h3>源码兼容性（source compatibility）</h3>
+<p>破坏性，只影响 AppKit 端：</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>旧写法</th><th>新写法</th></tr></thead>
+<tbody>
+<tr><td><code>Transition&lt;Void, X&gt;</code>、<code>ViewTransition&lt;X&gt;</code></td><td><code>Transition&lt;X&gt;</code></td></tr>
+<tr><td><code>Transition&lt;W, X&gt;</code>、<code>SceneTransition&lt;W, X&gt;</code></td><td><code>Transition&lt;W&gt;</code>；对 X 专有的转场写 <code>.perform(…, on: x)</code></td></tr>
+<tr><td><code>BasicSceneTransition</code></td><td><code>SceneTransition</code></td></tr>
+<tr><td><code>extension Transition where ViewController: X</code></td><td><code>where Target: X</code>；去掉 <code>context.viewController</code> 上的可选判断</td></tr>
+<tr><td><code>extension Transition where WindowController: W</code></td><td><code>where Target: W</code></td></tr>
+<tr><td><code>transition.perform(on: nil, in: x, with:completion:)</code></td><td><code>transition.perform(on: x, with:completion:)</code></td></tr>
+<tr><td><code>.perform(transition, on: window, in: x)</code></td><td><code>.perform(transition, on: x)</code> 或 <code>on: window</code></td></tr>
+<tr><td>窗口协调器里的 <code>.embed(…)</code>、<code>.transition(to:in:)</code>、<code>.removeEmbedded(…)</code></td><td><code>.perform(.embed(…), on: contentViewController)</code></td></tr>
+<tr><td>自己实现 <code>TransitionProtocol</code>，或对它泛型的代码</td><td>关联类型改成 <code>Target</code>，<code>perform(on:with:completion:)</code></td></tr>
+<tr><td>直接继承 <code>Coordinator&lt;Route, AppTransition&gt;</code></td><td>继承 <code>AppCoordinator&lt;Route&gt;</code>，或直接实现 <code>Router</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>行为变化：窗口协调器的一串转场里，<code>.show(_:)</code> 之后的 <code>present</code>、<code>dismiss</code> 作用在新内容上，见「内容控制器什么时候读」。</p>
+<p>UIKit 端只多一个重载，已有代码不受影响。</p>
+<h3>下游影响</h3>
+
+<ul>
+<li>RV 的 Mac 端要改 11 处类型声明、3 个窗口协调器里的内容转场、3 组转场扩展和 1 个测试文件，步骤 4 试迁。它声明的是 <code>from: "0.1.0"</code>，0.3.0 发布后重新解析依赖会自动升上来、编不过，所以发布排在它 3.1.0 之后。</li></ul>
+<h3>废弃</h3>
+<p><code>ViewTransition</code>、<code>BasicSceneTransition</code> 与双参数形式直接移除，不留弃用期；1.0 之前的次版本允许这样做。</p>
+</section>
+
+<section id="steps">
+<h2>落地步骤</h2>
+
+<ol>
+<li><strong>类型、协调器与内置转场（完成）</strong> —— 改动地图标步骤 1 的各行
+<ul>
+<li>依赖：无</li>
+<li>行为：
+<ul>
+<li>原有行为的测试全部保留，只改写法</li>
+<li>窗口上的 <code>present</code> 看得到同一串转场里前一步装上的内容</li>
+<li>窗口没有内容时，<code>present</code>、<code>dismiss</code> 记警告并恰好收尾一次</li>
+<li>没加载过的窗口，不因为清理弹出框或标签而被加载</li>
+<li>初始路由仍在构造器返回前执行</li></ul>
+</li>
+<li>验收：<code>swift test</code> 与 <code>swift test --traits StateRestoration</code> → 退出码 0，条数不少于 0.2.0 的 123 与 146</li>
+<li>证据：<code>4709bd1</code>：<code>swift test</code> → 退出码 0，129 条；<code>--traits StateRestoration</code> → 退出码 0，152 条。把源码改坏三处（加载窗口、<code>presentOnRoot</code>、<code>dismissToRoot</code>）→ 对应测试都失败；「从新内容弹出」的测试放到 0.2.0 的源码上 → 失败</li></ul>
+</li>
+<li><strong>指明控制器的转场，两端都能简写（完成）</strong> —— 改动地图标步骤 2 的各行
+<ul>
+<li>依赖：步骤 1</li>
+<li>行为：
+<ul>
+<li>窗口协调器里 <code>.perform(.set(sidebar:…), on: splitViewController)</code> 编得过并且生效</li>
+<li>被展示的协调器成为窗口协调器的子节点，转场期间不被剪掉</li>
+<li>UIKit 端同样写法编得过，原来写全类型名的代码照常编译</li></ul>
+</li>
+<li>验收：两端各加测试；Catalyst 包测试 → 退出码 0，条数不少于 205</li>
+<li>证据：两端各加一条测试；Catalyst 包测试 → 退出码 0，206 条；去掉新重载时简写编不过（小实验）</li></ul>
+</li>
+<li><strong>示例与文档（完成）</strong> —— 改动地图标步骤 3 的各行
+<ul>
+<li>依赖：步骤 2</li>
+<li>行为：
+<ul>
+<li>README 示例照抄能编译</li>
+<li>迁移指南列出每种旧写法对应的新写法</li>
+<li><code>AppKitExample</code> 的流程与改动前一致</li></ul>
+</li>
+<li>验收：README 示例所在的测试通过；<code>AppKitExample</code> 编译 → 退出码 0，并自动走一遍登录、加书、开窗口、登出，界面与协调器树和改动前相同</li>
+<li>证据：README 示例的测试通过；<code>AppKitExample</code> 编译 → 退出码 0，自动走完登录、加书、弹出层、开窗口、关窗口、登出，十张截图与协调器树都和改动前相同</li></ul>
+</li></ol>
+<p>C1. <strong>检查点：全平台（完成）</strong> —— 依赖：步骤 3</p>
+
+<ul>
+<li>验收：macOS 两种 trait 配置、Catalyst 包测试、<code>TestHost</code>、iOS、tvOS、visionOS 编译 → 退出码全为 0，自有代码没有警告
+<ul>
+<li>证据：<code>d0772c2</code>（<code>Sources</code> 与最终代码相同）：macOS 两种配置、Catalyst、<code>TestHost</code> 146 条无跳过、iOS、tvOS、visionOS → 退出码全为 0，自有代码 0 警告</li></ul>
+</li>
+<li><strong>RV 试迁（完成）</strong> —— RV 的一次性分支，依赖指向本分支
+<ul>
+<li>依赖：C1</li>
+<li>行为：
+<ul>
+<li>Mac 端 13 个协调器与三组转场扩展都能照对照表改完</li>
+<li>分栏、导出步骤、弹出层的行为不变</li></ul>
+</li>
+<li>验收：RV 的 macOS scheme 编译 → 退出码 0；<code>RuntimeViewerAppUITests</code> 失败的条目不多于改动前</li>
+<li>证据：17 个文件，加 61 行、减 59 行，全部照对照表改完；macOS scheme（不签名）编译 → 退出码 0；<code>RuntimeViewerAppUITests</code> 345 条，失败的 5 条与改动前是同一批。没有启动 app 看界面</li></ul>
+</li>
+<li><strong>发布 0.3.0</strong> —— 排在 RV 3.1.0 发布之后，发布前再请用户确认；README 的依赖版本届时改成 0.3.0
+<ul>
+<li>依赖：步骤 4</li>
+<li>验收：空目录新建一个依赖 <code>from: "0.3.0"</code> 的包，声明一个窗口协调器并编译 → 退出码 0</li>
+<li>证据：</li></ul>
+</li></ul>
+</section>
+
+<section id="motivation">
+<h2>动机</h2>
+
+<ul>
+<li><strong>第二个参数多半是噪音。</strong> RV 的 Mac 端 13 个协调器里，8 个写成 <code>Transition&lt;Void, X&gt;</code>，<code>Void</code> 不表达任何东西；5 个窗口协调器里也只有 3 个用得到内容控制器的类型。</li>
+<li><strong>两个控制器都是可选值。</strong> 每个内置转场都要先判空，判不出来只能记一条警告；自定义转场照样得写 <code>guard let</code>。对着没有窗口的协调器写窗口转场，要到运行时才知道。</li>
+<li><strong>两端写法对不上。</strong> 0.2.0 起两端同是 app、scene、视图三层，自定义转场却要写成两种样子，<code>perform</code> 的签名也不同。</li>
+<li><strong>现在改最便宜。</strong> Mac 端已迁到本库的下游只有 RV，StarLight 等项目还在旧库 CocoaCoordinator 上。</li></ul>
+</section>
+
+<section id="research">
+<h2>调研</h2>
+<h3>谁在用第二个参数</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>RV 的窗口协调器</th><th>对窗口做的内容转场</th></tr></thead>
+<tbody>
+<tr><td><code>MainCoordinator</code></td><td><code>.set(sidebar:content:inspector:)</code>，<code>.expandItem(at:)</code> 四处</td></tr>
+<tr><td><code>ExportingCoordinator</code>、<code>BatchExportingCoordinator</code></td><td>RV 自己写的 <code>.set([…])</code>、<code>.select(index:)</code></td></tr>
+<tr><td><code>SpecializationCoordinator</code>、<code>NamingWordCloudCoordinator</code></td><td>没有；只用 <code>.dismiss()</code>、<code>.presentOnRoot(…)</code> 等对任何内容都成立的转场</td></tr>
+</tbody>
+</table>
+</div>
+<p>RV 另有三组自己的转场扩展（导航、标签页、导出），以及一个直接继承基类 <code>Coordinator</code> 的 app 路由，它的路由全都返回 <code>.none()</code>。</p>
+<h3>内容控制器什么时候读</h3>
+<p><code>Context.viewController</code> 在没有显式给出时，读取那一刻回退到窗口控制器的 <code>contentViewController</code>。但窗口协调器执行转场时，会把当时的内容控制器显式传进去，一串 <code>.multiple</code> 从头用到尾。所以 0.2.0 里 <code>.multiple(.show(B), .present(page, …))</code> 只有在窗口原本没有内容时才从 B 弹出，否则从已经离开窗口的旧内容弹出。改形之后一律执行到那一步才读。</p>
+<h3>验证过什么</h3>
+
+<ul>
+<li><strong>小实验：对内容控制器的转场能不能简写</strong> —— 做法：按新形状写一份草图，在窗口协调器里写 <code>.perform(.set(sidebar:…), on: splitViewController)</code>；结论：UIKit 端现有的泛型 <code>perform(_:on:)</code> 推不出（<code>type 'TransitionProtocol' has no member 'set'</code>），加一个参数是具体 <code>Transition&lt;Other&gt;</code> 的重载就能推出，和原有的泛型版本不冲突；对分栏控制器写标签页的转场，编译报错并指明原因；证据：<code>swiftc -typecheck -swift-version 6</code>，加重载前退出码 1、加后 0、故意写错时 1。</li>
+<li><strong>小实验：协调器类与旧名字</strong> —— 结论：三种协调器按新约束都编得过；<code>extension Transition where ViewController: X</code> 在旧名标为不可用后，报「'ViewController' has been renamed to 'Target'」；双参数写法报「too many type parameters」，没有办法兼容；证据：同上。</li></ul>
+</section>
+
+<section id="design">
+<h2>详细设计</h2>
+<pre><code>@MainActor
+public protocol TransitionProtocol&lt;Target&gt; {
+    associatedtype Target: AnyObject
+    var presentables: [any Presentable] { get }
+    func perform(on target: Target, with options: TransitionOptions, completion: PresentationHandler?)
+    static func multiple(_ transitions: [Self]) -&gt; Self
+}
+
+@MainActor
+public struct Transition&lt;Target: AnyObject&gt;: TransitionProtocol {
+    public struct Context {
+        public let target: Target
+        public let options: TransitionOptions
+    }
+    public init(presentables: [any Presentable] = [], perform: @escaping @MainActor (Context, @escaping PresentationHandler) -&gt; Void)
+}
+
+extension Transition.Context where Target: NSViewController { public var viewController: Target { get } }
+extension Transition.Context where Target: NSWindowController { public var windowController: Target { get } }
+extension Transition.Context where Target: NSApplication { public var application: Target { get } }
+
+public typealias BasicViewTransition = Transition&lt;NSViewController&gt;
+public typealias SplitTransition = Transition&lt;NSSplitViewController&gt;
+public typealias TabTransition = Transition&lt;NSTabViewController&gt;
+public typealias SceneTransition = Transition&lt;NSWindowController&gt;
+public typealias AppTransition = Transition&lt;NSApplication&gt;
+
+extension Transition {
+    /// Both platforms.
+    public static func perform&lt;OtherTarget&gt;(_ transition: Transition&lt;OtherTarget&gt;, on target: OtherTarget) -&gt; Self
+}</code></pre>
+
+<ul>
+<li><code>presentables</code> 有了默认值，与 UIKit 端一致。</li>
+<li><code>.show(_:)</code>、<code>.perform(_:on:)</code> 标明「谁成为哪个窗口的内容」的机制不变，比较的仍是对象是否同一个。</li>
+<li><code>embed</code> 与 <code>transition(to:in:)</code> 约束在视图控制器上；窗口协调器要用时写 <code>.perform(.embed(…), on: contentViewController)</code>。</li>
+<li>基类的构造器收回后，<code>AppCoordinator</code> 重新声明自己的两个公开构造器。</li></ul>
+<p>自定义转场，两端从此一样：</p>
+<pre><code>extension Transition where Target: NSNavigationController {
+    static func push(_ presentable: any ViewPresentable) -&gt; Self {
+        Self(presentables: [presentable]) { context, completion in
+            context.viewController.pushViewController(presentable.viewController, animated: context.options.animated)
+            presentable.notifyPresented(from: context.viewController)
+            completion()
+        }
+    }
+}</code></pre>
+</section>
+
+<section id="results">
+<h2>实测结果</h2>
+<p>最终代码（<code>4709bd1</code>；<code>Sources</code> 自 <code>5e238cf</code> 起没变）：</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>配置</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>macOS，默认配置</td><td>退出码 0，XCTest 122 条、Swift Testing 7 条</td></tr>
+<tr><td>macOS，<code>StateRestoration</code></td><td>退出码 0，XCTest 145 条、Swift Testing 7 条</td></tr>
+<tr><td>Mac Catalyst 包测试</td><td>退出码 0，XCTest 9 条、Swift Testing 197 条</td></tr>
+<tr><td><code>TestHost</code>（Mac Catalyst，有窗口）</td><td>退出码 0，146 条，无跳过</td></tr>
+<tr><td>iOS、tvOS、visionOS 编译</td><td>退出码 0，自有代码 0 警告</td></tr>
+</tbody>
+</table>
+</div>
+<p>AppKit 端的转场工厂少了约 20 处判空。两个示例的 <code>BookCoordinator</code> 除弹出层几行外完全相同。</p>
+<p>没做的：RV 只编译和跑测试，没有启动 app 看分栏、导出步骤和弹出层。</p>
+</section>
+
+<section id="follow-ups">
+<h2>后续项</h2>
+
+<ul>
+<li><strong>合并两端的 <code>Transition</code></strong>：形状相同后，结构体本身可以搬进 <code>CoordinatorSupport</code>，动画与参与者留在 UIKit 端。</li>
+<li><strong>打开 scene 失败时告诉调用方</strong>：UIKit 端的 <code>.openScene(…)</code> 失败只记警告。RV 为文件开新窗口时要据此取消预留、弹出提示，所以还不能换用；加一个可选的失败回调不破坏已有代码。</li>
+<li><strong>RV 正式迁移</strong>：3.1.0 之后，与 iOS 端改用 <code>SceneCoordinator</code>、<code>AppCoordinator</code> 一起做，依赖要求改成 <code>from: "0.3.0"</code>。</li></ul>
+</section>
+
+<section id="log">
+<h2>决策日志</h2>
+<details>
+<summary>10 条</summary>
+<div class="details-body">
+<div class="table-wrap">
+<table>
+<thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td class="numeric">2026-12-27</td><td>Created as Draft</td><td>用户提出 AppKit 端的 <code>Transition</code> 参考 UIKit 端</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>可选工序</td><td>用了独立方案对比、做小实验、带验收；步骤依次做，在同一个会话里实现</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>独立方案对比</td><td>差异 6 处：问用户 1 处（窗口内容怎么转场），查证吸收 5 处（不提供 <code>window</code>、旧参数名标不可用、<code>AppCoordinator</code> 重新声明构造器、<code>embed</code> 的约束、执行顺序不顺手统一）</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>窗口内容用「指明控制器」</td><td>用户选定；否了执行时读窗口内容的 <code>performOnContent</code>（要写全类型名，内容不对运行时才知道），也否了两种都给</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>旧名字直接删</td><td>用户选定，与建库时不带弃用写法一致；旧参数名只留改名提示</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>发布排在 RV 3.1.0 之后</td><td>用户选定；RV 声明 <code>from: "0.1.0"</code>，提前发布有误升的风险</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>Accepted，In Progress</td><td>用户让先实现、不发版；做完留在功能分支上</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>一串转场里读内容的时机写明是行为变化</td><td>审查查出 0.2.0 里 <code>.show(_:)</code> 之后的 <code>present</code> 从旧内容弹出，与提案原先的说法不符；在 0.2.0 上用测试证实，写进迁移指南</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>「没加载过的窗口」换成会计数的替身</td><td>原来的写法用不存在的 nib，窗口被加载了也看不出来；0.1.0 就有的一条同类测试一并改掉</td></tr>
+<tr><td class="numeric">2026-12-28</td><td>实现完成，待用户验收</td><td>自审三轮，最后一轮没有问题；留在功能分支上，等 RV 3.1.0 发布后合进 <code>main</code></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</details>
+</section>
+
+</main>
+</div>
+</body>
+</html>
