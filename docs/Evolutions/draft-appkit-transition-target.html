@@ -391,7 +391,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <li>分栏、导出步骤、弹出层的行为不变</li></ul>
 </li>
 <li>验收：RV 的 macOS scheme 编译 → 退出码 0；<code>RuntimeViewerAppUITests</code> 失败的条目不多于改动前</li>
-<li>证据：17 个文件，加 61 行、减 59 行，全部照对照表改完；macOS scheme（不签名）编译 → 退出码 0；<code>RuntimeViewerAppUITests</code> 345 条，失败的 5 条与改动前是同一批。没有启动 app 看界面</li></ul>
+<li>证据：17 个文件，加 61 行、减 59 行，全部照对照表改完；macOS scheme（不签名）编译 → 退出码 0；iOS scheme 编译 → 退出码 0，协调器代码没有弃用警告；<code>RuntimeViewerAppUITests</code> 345 条，失败的 5 条与改动前是同一批。没有启动 app 看界面</li></ul>
 </li>
 <li><strong>发布 0.3.0</strong> —— 排在 RV 3.1.0 发布之后，发布前再请用户确认；README 的依赖版本届时改成 0.3.0
 <ul>
