@@ -99,43 +99,17 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
 
     // MARK: Disconnecting
 
-    func testCoordinatorOfADisconnectedSceneLeavesItsParentAndIsReleased() async throws {
-        let parentCoordinator = RecordingViewCoordinator()
-        // Only the parent and the scene delegate retain them, as in an application.
-        let releaseRecord = ReleaseRecord()
-        let sessionIdentifier = try await openScene { windowScene in
-            let createdContentCoordinator = RecordingViewCoordinator()
-            let createdCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(createdContentCoordinator))
-            parentCoordinator.addChild(createdCoordinator)
-            releaseRecord.add(createdCoordinator, as: "the scene coordinator")
-            releaseRecord.add(createdCoordinator.window, as: "the window")
-            releaseRecord.add(createdContentCoordinator, as: "the content's coordinator")
-            releaseRecord.add(createdContentCoordinator.rootViewController, as: "the content")
-            releaseRecord.add(sceneAndDelegateOf: windowScene)
-            return createdCoordinator.window
-        }
-        XCTAssertEqual(parentCoordinator.children.count, 1)
-        XCTAssertEqual(releaseRecord.remainingNames.count, 6)
-
-        await closeScene(withSessionIdentifier: sessionIdentifier)
-
-        try await waitUntil("the coordinator leaves its parent") { parentCoordinator.children.isEmpty }
-        await waitUntilReleased(releaseRecord)
-    }
-
-    /// The scene delegate, which often retains the coordinator, is retained by the scene.
+    /// The scene delegate, which often retains the coordinator, is retained by the scene. What is
+    /// released then is up to `SceneReleaseHostedTests`.
     func testCoordinatorLetsGoOfItsSceneOnceThatHasDisconnected() async throws {
-        let releaseRecord = ReleaseRecord()
         var createdCoordinator: TestSceneCoordinator?
         try await openScene { windowScene in
             let sceneCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(UIViewController()))
             createdCoordinator = sceneCoordinator
-            releaseRecord.add(sceneAndDelegateOf: windowScene)
             XCTAssertTrue(sceneCoordinator.rootWindowScene === windowScene)
             XCTAssertTrue(sceneCoordinator.windowScene === windowScene)
             return sceneCoordinator.window
         }
-        XCTAssertEqual(releaseRecord.remainingNames.count, 2)
         let sceneCoordinator = try XCTUnwrap(createdCoordinator)
 
         await closeScene(withSessionIdentifier: sceneCoordinator.sessionIdentifier)
@@ -144,8 +118,6 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         XCTAssertEqual(sceneCoordinator.sessionIdentifierAtDisconnection, sceneCoordinator.sessionIdentifier)
         try await waitUntil("the coordinator lets go of its scene") { sceneCoordinator.rootWindowScene == nil }
         XCTAssertNil(sceneCoordinator.windowScene)
-        // Also while something else keeps the coordinator, and the window with it.
-        await waitUntilReleased(releaseRecord)
     }
 
     /// The observer is registered for the scene's address, which another one can get after its release.
@@ -727,56 +699,6 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         XCTAssertTrue(sceneCoordinator.window.rootViewController === newCoordinator.rootViewController)
         previousViewController.endSimulation()
         _ = await becomesTrue(within: 0.5) { completionProbe.callCount > 1 }
-        XCTAssertEqual(completionProbe.callCount, 1)
-    }
-
-    /// The user closes the window right after signing in, for example.
-    func testSceneThatDisconnectsWhileShowIsWaitingIsReleased() async throws {
-        try await assertSceneThatDisconnectsWhileShowIsWaitingIsReleased(showsWhatIsBeingDismissed: false)
-    }
-
-    /// The new content is also what the wait is for, a flow that takes over the window.
-    func testSceneThatDisconnectsWhileItsNewContentIsBeingDismissedIsReleased() async throws {
-        try await assertSceneThatDisconnectsWhileShowIsWaitingIsReleased(showsWhatIsBeingDismissed: true)
-    }
-
-    private func assertSceneThatDisconnectsWhileShowIsWaitingIsReleased(showsWhatIsBeingDismissed: Bool) async throws {
-        let parentCoordinator = RecordingViewCoordinator()
-        // Only the parent and the scene delegate retain them, as in an application.
-        weak var sceneCoordinator: TestSceneCoordinator?
-        weak var closingViewController: UIViewController?
-        let releaseRecord = ReleaseRecord()
-        let completionProbe = CompletionProbe()
-        let sessionIdentifier = try await openScene { windowScene in
-            let createdCoordinator = TestSceneCoordinator(windowScene: windowScene, initialTransition: .show(UIViewController()))
-            parentCoordinator.addChild(createdCoordinator)
-            sceneCoordinator = createdCoordinator
-            releaseRecord.add(createdCoordinator, as: "the scene coordinator")
-            releaseRecord.add(createdCoordinator.window, as: "the window")
-            releaseRecord.add(sceneAndDelegateOf: windowScene)
-            return createdCoordinator.window
-        }
-        try await waitForCompletion("presenting") { completion in
-            let createdViewController = UIViewController()
-            closingViewController = createdViewController
-            sceneCoordinator?.performTransition(.present(createdViewController), completion: completion)
-        }
-
-        func showDuringADismissal() {
-            let newContent = (showsWhatIsBeingDismissed ? closingViewController : nil) ?? UIViewController()
-            releaseRecord.add(newContent, as: "the new content")
-            closingViewController?.dismiss(animated: true)
-            sceneCoordinator?.performTransition(.show(newContent)) { completionProbe.recordCall() }
-        }
-        showDuringADismissal()
-        XCTAssertEqual(releaseRecord.remainingNames.count, 5)
-        XCTAssertEqual(completionProbe.callCount, 0)
-        await closeScene(withSessionIdentifier: sessionIdentifier)
-
-        // Every wait of `.show(_:)` has a limit, of about ten seconds at most.
-        try await waitUntil("show completes", timeout: 2 * Self.defaultTimeout) { completionProbe.callCount > 0 }
-        try await waitUntil("the coordinator leaves its parent") { parentCoordinator.children.isEmpty }
-        await waitUntilReleased(releaseRecord)
         XCTAssertEqual(completionProbe.callCount, 1)
     }
 

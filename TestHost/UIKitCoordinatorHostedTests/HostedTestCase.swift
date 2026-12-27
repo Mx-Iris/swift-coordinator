@@ -221,8 +221,13 @@ class HostedTestCase: XCTestCase {
         openedSceneSessionIdentifiers.remove(sessionIdentifier)
     }
 
+    /// For a scene that a test has not opened with `openScene`.
+    func closeSceneAfterTest(withSessionIdentifier sessionIdentifier: String) {
+        openedSceneSessionIdentifiers.insert(sessionIdentifier)
+    }
+
     /// Not part of the asynchronous method, which could keep the session until it returns.
-    private func requestDestruction(ofSessionWithIdentifier sessionIdentifier: String) {
+    func requestDestruction(ofSessionWithIdentifier sessionIdentifier: String) {
         guard let session = connectedWindowScene(withSessionIdentifier: sessionIdentifier)?.session else { return }
         UIApplication.shared.requestSceneSessionDestruction(session, options: nil, errorHandler: nil)
     }
@@ -289,27 +294,6 @@ class HostedTestCase: XCTestCase {
         }
     }
 
-    /// Waits until everything in `releaseRecord` is released. When something is left at the deadline,
-    /// the failure names all of it, because that tells most about what retains it.
-    ///
-    /// Has AppKit let go of the event it has handled last meanwhile, see `AppKitCurrentEvent`.
-    @nonobjc func waitUntilReleased(
-        _ releaseRecord: ReleaseRecord,
-        timeout: TimeInterval = HostedTestCase.defaultTimeout,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
-        var isCurrentEventReplaced = false
-        _ = await becomesTrue(within: timeout) {
-            // Each time, because AppKit can handle an event of the closing window in between.
-            isCurrentEventReplaced = AppKitCurrentEvent.replace()
-            return releaseRecord.remainingNames.isEmpty
-        }
-        XCTAssertTrue(isCurrentEventReplaced, "AppKit can still retain the event it has handled last", file: file, line: line)
-        let remainingNames = releaseRecord.remainingNames
-        XCTAssertTrue(remainingNames.isEmpty, "Still in memory after \(timeout) s: \(remainingNames.joined(separator: ", "))", file: file, line: line)
-    }
-
     /// Whether `condition` holds at some point before the deadline. For behavior where not
     /// happening is a valid outcome.
     @nonobjc func becomesTrue(within timeout: TimeInterval, _ condition: () -> Bool) async -> Bool {
@@ -348,35 +332,6 @@ final class CompletionProbe {
 
     func recordCall() {
         callCount += 1
-    }
-}
-
-/// Objects that a test expects to be released, under a name for the failure message. Does not keep
-/// them alive.
-@MainActor
-final class ReleaseRecord {
-    private struct Entry {
-        let name: String
-        weak var object: AnyObject?
-    }
-
-    private var entries: [Entry] = []
-
-    /// The names of those that are still in memory.
-    var remainingNames: [String] {
-        entries.filter { $0.object != nil }.map { $0.name }
-    }
-
-    func add(_ object: AnyObject, as name: String) {
-        entries.append(Entry(name: name, object: object))
-    }
-
-    /// Adds the scene and its delegate, which retains the window.
-    func add(sceneAndDelegateOf windowScene: UIWindowScene) {
-        add(windowScene, as: "the scene")
-        if let sceneDelegate = windowScene.delegate {
-            add(sceneDelegate, as: "the scene delegate")
-        }
     }
 }
 
