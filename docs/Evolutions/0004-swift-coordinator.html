@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - swift-coordinator：AppKit 与 UIKit 共用的协调器库</title>
+<title>0004 - swift-coordinator：AppKit 与 UIKit 共用的协调器库</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,13 +177,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> swift-coordinator：AppKit 与 UIKit 共用的协调器库</h1>
+  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">0004</span></p>
+  <h1><span class="proposal-number">0004</span> swift-coordinator：AppKit 与 UIKit 共用的协调器库</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
-    <div><dt>最后更新</dt><dd>2026-12-26</dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-27</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-swift-coordinator.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0004-swift-coordinator.md</code></dd></div>
   </dl>
 </header>
 
@@ -284,7 +284,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <h3>仓库</h3>
   <ul>
     <li>新仓库 <code>Mx-Iris/swift-coordinator</code>（公开、MIT），本地放 <code>Personal/Library/Multi/swift-coordinator</code>。以 CocoaCoordinator 的提交历史为起点，旧 tag 不推，版本从 0.1.0 开始。</li>
-    <li>XCoordinator 的源码在一个提交里导入，提交信息记来源；LICENSE 同时保留 Duc Pham Dinh 与 QuickBird Studios 的版权声明。</li>
+    <li>UIKit 端按落地步骤逐个文件改写自 XCoordinator，来源是 <code>MxIris-Library-Forks/XCoordinator</code> 的 <code>1d35f8b</code>（上游未发布的 3.0 加 <code>@MainActor</code> 改动）；改写来的文件保留原作者的文件头，LICENSE 同时保留 Duc Pham Dinh 与 QuickBird Studios 的版权声明。</li>
   </ul>
   <h3>模块</h3>
   <div class="table-wrap">
@@ -317,7 +317,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
     <li><code>context.viewController</code> 非可选。</li>
     <li>初始路由在 <code>init</code> 里同步执行，不带动画。需要窗口的转场（<code>present</code>）不能当初始路由，要等根控制器进了窗口再触发。</li>
     <li>completion 在转场真正结束时调用；<code>presented(from:)</code> 在 completion 之前送达，push 与 present 补上这个回调。</li>
-    <li><code>present</code> 被 UIKit 拒绝时（宿主不在窗口里，或已经在呈现别的控制器），记一条警告并立即收尾；后面的转场照常继续。</li>
+    <li><code>present</code> 被 UIKit 拒绝时（宿主不在窗口里，或已经在呈现别的控制器），记一条警告并收尾，不送 <code>presented(from:)</code>；后面的转场照常继续。宿主正在做别的转场时，UIKit 只是把呈现推迟到那次转场结束，库也等到那时再判断。</li>
     <li>剪枝发生在每次转场结束、以及导航控制器 <code>didShow</code> 之后，并向上传到根节点。</li>
     <li>工厂方法 <code>push</code>、<code>pop</code>、<code>popToRoot</code>、<code>set</code>、<code>present</code>、<code>dismiss</code>、<code>embed</code>、<code>show</code> 等名字不变；标签容器的参数标签照 AppKit 端已定的规则（<code>selectItem(at:)</code>）。</li>
     <li>导航控制器与标签控制器的 delegate 仍由库占用，用户的 delegate 经协调器的 <code>delegate</code> 属性转发。</li>
@@ -438,19 +438,19 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
   <table>
     <thead><tr><th>步骤</th><th>做什么</th><th>依赖</th><th>行为</th><th>验收</th></tr></thead>
     <tbody>
-      <tr><td class="numeric">1</td><td>建仓，模块改名</td><td>无</td><td>带全部提交历史、没有旧 tag；弃用 API 仍在，原有测试只改 import 就全部通过</td><td><code>swift test</code> 与 <code>--traits StateRestoration</code> 退出码 0，测试数不变；提交不少于 78 个，<code>git tag</code> 为空</td></tr>
-      <tr><td class="numeric">2</td><td>抽出 <code>SwiftCoordinator</code> 与 <code>CoordinatorSupport</code></td><td>1</td><td>只 import 核心就能声明路由、实现路由器；核心没有 AppKit / UIKit 的 import；<code>any Router&lt;Route&gt;</code> 可当 <code>Sendable</code> 传递；路由可在非主线程比较与编码</td><td>核心单独编译与测试退出码 0；临时加一行 <code>import AppKit</code> 时边界测试失败</td></tr>
-      <tr><td class="numeric">3</td><td>删掉弃用 API</td><td>2</td><td>漏写 <code>trigger</code> 会编译报错而不是无限递归；状态恢复在新键名下照常存取</td><td><code>grep -rn "deprecated" Sources</code> 没有输出；两种 trait 配置的测试退出码 0</td></tr>
-      <tr><td class="numeric">4</td><td>协调器树换类型，转场中的子节点不剪；AppKit 端加 <code>perform(_:)</code></td><td>2</td><td>转场没结束时另一条路由完成不会剪掉它要展示的协调器；同一子节点在两次转场里，两次都结束才能剪；显式移除立即生效；<code>.multiple</code> 中间的代码按顺序执行</td><td>先看到测试在旧实现上失败，再改实现，<code>swift test</code> 退出码 0</td></tr>
-      <tr><td class="numeric">5</td><td>UIKit 基础：转场、<code>ViewCoordinator</code>、呈现、嵌入、重定向</td><td>4</td><td>初始路由在 <code>init</code> 返回前执行；completion 恰好一次；present 后先收到 <code>presented(from:)</code>；子协调器自己 dismiss 后从父节点消失；在界面上的不剪；剪枝不加载视图；<code>embed</code> 默认替换原有子控制器；宿主不在窗口里时 present 立即 completion，下一步照常执行</td><td>Catalyst 上的包测试与 <code>TestHost</code> 里的测试退出码 0，都带 10 分钟时限</td></tr>
-      <tr><td class="numeric">6</td><td>导航与分栏</td><td>5</td><td>带动画的 push 等动画结束才 completion；不带动画的立即 completion；侧滑返回后协调器从子节点消失；用户的导航 delegate 照常收到回调；按列设置与显示</td><td>同步骤 5</td></tr>
-      <tr><td class="numeric">7</td><td>标签页与分页</td><td>5</td><td>切到对应标签；分页按顺序给出前后页，<code>loop</code> 时首尾相接</td><td>同步骤 5</td></tr>
-      <tr><td class="numeric">8</td><td>自定义动画与交互转场</td><td>6</td><td>push 用给定动画、pop 用它的返回动画；<code>.default</code> 清掉自定义动画；注销后手势不再触发路由</td><td>同步骤 5</td></tr>
-      <tr><td class="numeric">C1</td><td>检查点：两端都能用</td><td>3、8</td><td>RV 提案可以用本地路径开始试迁</td><td>macOS、Catalyst、iOS、visionOS、tvOS 各编译一次；macOS 与 Catalyst 全部测试退出码 0</td></tr>
-      <tr><td class="numeric">9</td><td>Rx 绑定合并</td><td>5</td><td>两端写法相同；主线程上的事件同步触发路由</td><td>macOS 与 Catalyst 各跑一遍 <code>RxCoordinatorTests</code></td></tr>
-      <tr><td class="numeric">10</td><td>切到 Swift 6 模式</td><td>9</td><td>没有并发警告，行为不变</td><td>C1 的五个目标重编，日志没有 <code>warning:</code>；全部测试退出码 0</td></tr>
-      <tr><td class="numeric">11</td><td>文档</td><td>10</td><td>README 覆盖两个平台；对照表完整；两份版权声明</td><td>README 的两个示例放进测试 target 编译通过</td></tr>
-      <tr><td class="numeric">C2</td><td>检查点：RV 试迁通过</td><td>11、RV 试迁</td><td>试迁中发现的接口问题已改回本库</td><td>C1 的验收重跑通过</td></tr>
+      <tr><td class="numeric">1</td><td>建仓，模块改名（完成）</td><td>无</td><td>带全部提交历史、没有旧 tag；弃用 API 仍在，原有测试只改 import 就全部通过</td><td><code>swift test</code> 与 <code>--traits StateRestoration</code> 退出码 0，测试数不变；提交不少于 78 个，<code>git tag</code> 为空<br><strong>证据</strong>：与步骤 2–4 一起验证；82 个提交，没有 tag，两种配置的 <code>swift test</code> 退出码 0</td></tr>
+      <tr><td class="numeric">2</td><td>抽出 <code>SwiftCoordinator</code> 与 <code>CoordinatorSupport</code>（完成）</td><td>1</td><td>只 import 核心就能声明路由、实现路由器；核心没有 AppKit / UIKit 的 import；<code>any Router&lt;Route&gt;</code> 可当 <code>Sendable</code> 传递；路由可在非主线程比较与编码</td><td>核心单独编译与测试退出码 0；临时加一行 <code>import AppKit</code> 时边界测试失败<br><strong>证据</strong>：7 个测试通过；往 <code>Router.swift</code> 加 <code>import AppKit</code> 后边界测试失败</td></tr>
+      <tr><td class="numeric">3</td><td>删掉弃用 API（完成）</td><td>2</td><td>漏写 <code>trigger</code> 会编译报错而不是无限递归；状态恢复在新键名下照常存取</td><td><code>grep -rn "deprecated" Sources</code> 没有输出；两种 trait 配置的测试退出码 0<br><strong>证据</strong>：<code>grep</code> 没有输出；92 与 114 个测试通过；漏写 <code>trigger</code> 时类型检查报错</td></tr>
+      <tr><td class="numeric">4</td><td>协调器树换类型，转场中的子节点不剪；AppKit 端加 <code>perform(_:)</code>（完成）</td><td>2</td><td>转场没结束时另一条路由完成不会剪掉它要展示的协调器；同一子节点在两次转场里，两次都结束才能剪；显式移除立即生效；<code>.multiple</code> 中间的代码按顺序执行</td><td>先看到测试在旧实现上失败，再改实现，<code>swift test</code> 退出码 0<br><strong>证据</strong>：去掉持有计数的一行，五条测试失败；恢复后通过</td></tr>
+      <tr><td class="numeric">5</td><td>UIKit 基础：转场、<code>ViewCoordinator</code>、呈现、嵌入、重定向（完成）</td><td>4</td><td>初始路由在 <code>init</code> 返回前执行；completion 恰好一次；present 后先收到 <code>presented(from:)</code>；子协调器自己 dismiss 后从父节点消失；在界面上的不剪；剪枝不加载视图；<code>embed</code> 默认替换原有子控制器；宿主不在窗口里时 present 照样 completion 并记警告，下一步照常执行</td><td>Catalyst 上的包测试与 <code>TestHost</code> 里的测试退出码 0，都带 10 分钟时限<br><strong>证据</strong>：Catalyst 包测试 181 条、<code>TestHost</code> 97 条，退出码 0；两次运行覆盖步骤 5–8</td></tr>
+      <tr><td class="numeric">6</td><td>导航与分栏（完成）</td><td>5</td><td>带动画的 push 等动画结束才 completion；不带动画的立即 completion；侧滑返回后协调器从子节点消失；三种情形下侧滑返回都能用；别的转场还在进行时触发的改动，等它完成后才 completion；用户的导航 delegate 照常收到回调；按列设置与显示</td><td>同步骤 5<br><strong>证据</strong>：同步骤 5；侧滑返回用最小 app 在 iPhone 模拟器（iOS 26.5、27.2）上划过</td></tr>
+      <tr><td class="numeric">7</td><td>标签页与分页（完成）</td><td>5</td><td>切到对应标签；分页按顺序给出前后页，<code>loop</code> 时首尾相接</td><td>同步骤 5<br><strong>证据</strong>：同步骤 5；窗口测试另查出「更多」里的旧协调器清不掉，修前失败、修后通过</td></tr>
+      <tr><td class="numeric">8</td><td>自定义动画与交互转场（完成）</td><td>6</td><td>push 用给定动画、pop 用它的返回动画；<code>.default</code> 清掉自定义动画；手势完成的转场报告路由完成，被取消的不报告；注销后手势不再触发路由</td><td>同步骤 5<br><strong>证据</strong>：同步骤 5。修前失败：手势在转场真正开始前取消时，页面照样推入并被报告；注销时转场冻住</td></tr>
+      <tr><td class="numeric">C1</td><td>检查点：两端都能用（完成）</td><td>3、8</td><td>RV 提案可以依赖本库的功能分支开始试迁</td><td>macOS、Catalyst、iOS、visionOS、tvOS 各编译一次；macOS 与 Catalyst 全部测试退出码 0<br><strong>证据</strong>：同一提交上七项退出码全为 0，条数见「实测结果」</td></tr>
+      <tr><td class="numeric">9</td><td>Rx 绑定合并（完成）</td><td>5</td><td>两端写法相同；主线程上的事件同步触发路由</td><td>macOS 与 Catalyst 各跑一遍 <code>RxCoordinatorTests</code><br><strong>证据</strong>：macOS 与 Catalyst 各 8 条通过，测试本体没有平台分支</td></tr>
+      <tr><td class="numeric">10</td><td>切到 Swift 6 模式（完成）</td><td>9</td><td>没有并发警告，行为不变</td><td>C1 的五个目标重编，日志没有 <code>warning:</code>；全部测试退出码 0<br><strong>证据</strong>：七项验证的日志里自有代码 0 警告；全部测试通过</td></tr>
+      <tr><td class="numeric">11</td><td>文档（完成）</td><td>10</td><td>README 覆盖两个平台；对照表完整；两份版权声明</td><td>README 的两个示例放进测试 target 编译通过<br><strong>证据</strong>：两个示例随 macOS 与 Catalyst 的测试编译并通过；<code>LICENSE</code> 有两行版权声明</td></tr>
+      <tr><td class="numeric">C2</td><td>检查点：RV 试迁通过（完成）</td><td>11、RV 试迁</td><td>试迁中发现的接口问题已改回本库</td><td>C1 的验收重跑通过<br><strong>证据</strong>：RV 的试迁步骤通过；侧滑返回失效等问题已改回本库，C1 的七项重跑退出码全为 0</td></tr>
       <tr><td class="numeric">12</td><td>发布 0.1.0</td><td>C2</td><td>有 tag 与 release note，RV 能按版本拉取</td><td>空目录新建依赖 <code>from: "0.1.0"</code> 的包，<code>swift build</code> 退出码 0</td></tr>
       <tr><td class="numeric">13</td><td>归档两个旧仓库</td><td>RV 整体验收</td><td>README 指向新库并处于归档状态；不迁移的下游照常拉取</td><td><code>gh repo view --json isArchived</code> 两个都是 <code>true</code>；StarLight 重新解析依赖退出码 0</td></tr>
     </tbody>
@@ -530,7 +530,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
           </ul>
         </li>
         <li>协调器类的泛型参数 <code>Transition</code> 会遮住同名结构体：类体内写 <code>Transition&lt;X&gt;</code> 编不过，要用 typealias。AppKit 端现状相同，迁移文档里写明。</li>
-        <li><strong>推测，未验证</strong>：带一个最小宿主 App 的 Catalyst 测试能跑窗口相关的转场。步骤 5 先验证它；不成立就改用 iOS 模拟器跑这一组，那要另外征得用户同意。</li>
+        <li><strong>带最小宿主 App 的 Catalyst 测试能跑窗口相关的转场</strong>（步骤 5 实测）。UIKit 在有窗口时的实际行为：
+          <ul>
+            <li>已在呈现时再 <code>present</code>，completion 不来，第二个控制器的 <code>presentingViewController</code> 一直是 <code>nil</code>；<code>dismiss</code> 之后紧接着 <code>present</code> 则只是推迟，结束后 completion 照常到来。调用刚返回时，两者看起来一样。</li>
+            <li>不带动画的 <code>present</code> 还没结束就 <code>dismiss</code>，<code>present</code> 的 completion 不来。</li>
+            <li>不在窗口里做带动画的导航改动，UIKit 会把它和后面的改动一起推迟到下一次布局，所以这时一律不带动画。</li>
+          </ul>
+        </li>
       </ul>
     </div>
   </details>
@@ -565,7 +571,7 @@ public struct TransitionOptions: Sendable {
     public init(animated: Bool, duration: TimeInterval? = nil, timingFunction: CAMediaTimingFunction? = nil)
     public static var `default`: TransitionOptions { get }
 }</code></pre>
-      <p><code>duration</code> 与 <code>timingFunction</code> 只在系统把动画交给库控制的地方有效；UIKit 端忽略，文档注释写明。</p>
+      <p><code>duration</code> 与 <code>timingFunction</code> 只在系统把动画交给库控制的地方有效：AppKit 的分栏收展两者都用，内嵌切换只用 <code>duration</code>（AppKit 固定用自己的曲线）；UIKit 端忽略，文档注释写明。</p>
     </div>
   </details>
   <details>
@@ -591,12 +597,15 @@ open class CoordinatorNode: CoordinatorSuperclass {
     public func removeFromParent()
     public func removeChildrenIfNeeded()
 
-    // Adds the coordinators among `presentables` and holds them until the matching call to release.
-    package func holdChildren(of presentables: [any Presentable]) -&gt; [CoordinatorNode]
-    package func releaseChildren(_ heldChildren: [CoordinatorNode])
+    // Adopts the coordinators among `presentables` that have no parent, and holds all of them until
+    // the hold is ended or released.
+    package func holdChildren(of presentables: [any Presentable]) -&gt; ChildHold
+    package var isHeld: Bool { get }
 }</code></pre>
       <ul>
-        <li>持有按计数：同一个子节点可以出现在两次进行中的转场里，两次都释放后才参与剪枝。显式移除不受持有限制。</li>
+        <li><strong>一个协调器只有一个父节点。</strong>显式 <code>addChild</code> 把它从旧父节点移过来，子树不动；转场只收养还没有父节点的协调器，已有父节点的留在原处、只加持有。</li>
+        <li>每次转场持有一个 <code>ChildHold</code>，记在被持有的协调器自己身上（弱引用），所有持有都结束后才参与剪枝；转场被丢弃时持有随之失效。显式移除不受持有限制，并清掉它身上的全部持有。</li>
+        <li>窗口关闭时 <code>SceneCoordinator</code> 的自动脱离也遵守持有：被父协调器的转场持有时先不脱离，等那次转场结束再剪。</li>
         <li><code>init()</code> 是 <code>package</code>，库外只能继承平台模块里的协调器。</li>
         <li><code>Coordinating</code> 留在两个平台模块里各一份：它的关联类型 <code>Transition</code> 在两端要求不同。</li>
       </ul>
@@ -650,6 +659,7 @@ extension Transition {
     public static func route&lt;RoutedCoordinator: Coordinating&gt;(_ route: RoutedCoordinator.Route, on coordinator: RoutedCoordinator) -&gt; Self
     public static func trigger&lt;Route: Routable&gt;(_ route: Route, on router: any Router&lt;Route&gt;) -&gt; Self
     public static func perform(_ action: @escaping @MainActor () -&gt; Void) -&gt; Self
+    public static func perform&lt;TransitionType: TransitionProtocol&gt;(_ transition: TransitionType, on viewController: TransitionType.ViewController) -&gt; Self
 }
 
 extension Transition where ViewController: UINavigationController {
@@ -676,8 +686,10 @@ extension Transition where ViewController: UITabBarController {
 extension Transition where ViewController: UIPageViewController {
     public static func set(_ firstPage: any ViewPresentable, _ secondPage: (any ViewPresentable)? = nil, direction: UIPageViewController.NavigationDirection) -&gt; Self
 }</code></pre>
-      <p><code>present</code> 调用后立即检查被呈现者的 <code>presentingViewController</code>：为 <code>nil</code> 就是被拒绝了，由库收尾；否则等 UIKit 的 completion。</p>
-      <p>导航栈的四种操作共用一个内部方法：执行改动，若 <code>transitionCoordinator</code> 存在且这次带动画，就在它的 completion 里收尾（交互取消也算结束），否则立即收尾。分栏的转场没有系统回调，改完即收尾。</p>
+      <p><code>present</code> 靠 UIKit 怎样对待 completion 闭包来判断结果：推迟时 UIKit 一直持有它，之后调用；拒绝、或呈现没完成就被关掉时，UIKit 不调用就释放它。库把闭包包进 <code>FallbackCompletion</code>，释放而未调用时记警告并在主线程稍后一轮收尾，不送 <code>presented(from:)</code>。分页被 UIKit 忽略的换页也用它。被呈现者已在别处呈现时 UIKit 会抛异常，库在调用前拦下。<code>show</code> / <code>showDetail</code> 没有容器接手时改走同一条呈现路径。</p>
+      <p><code>performTransition</code> 与 <code>trigger</code> 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。AppKit 端的 <code>trigger</code> 同样改为强引用。<code>.route(_:on:)</code> 指向自己或祖先时不把它加为子节点，否则树会成环；这条规则放在共用的 <code>CoordinatorNode</code> 里，两端都有效。<code>.route(_:on:)</code> 的 <code>presentables</code> 只列被转交的协调器，它那条转场要展示的由它自己收养。</p>
+      <p>容器内容的改动（push、pop、set、<code>show</code>、<code>showDetail</code>、切换标签）共用一个内部实现，因为 UIKit 在别的转场进行中时会推迟改动：改动前记下已有的 <code>transitionCoordinator</code>；改动后已经到位、又没有属于自己的动画就立即收尾，有就等它结束；还没到位就等前一个转场结束再看一次。前一个改动没到位时，后一个排在它后面发起，这样 <code>pop</code> 取到的总是真实的栈顶。每条路径都会终止，确认改动没有发生时记警告并收尾。<code>show</code> / <code>showDetail</code> 先找出真正接手的容器；UIKit 会自己呈现的情形改走库的呈现路径。</p>
+      <p>返回手势：导航控制器的 delegate 只要实现了 <code>navigationController(_:animationControllerFor:from:to:)</code>，哪怕返回 <code>nil</code>，UIKit 就关掉自己的侧滑返回。所以 <code>NavigationAnimationDelegate</code> 平时不声明这个方法，只在用到自定义动画、或用户的 delegate 实现了它时才声明，并在那期间接管手势。分栏的 <code>set(_:for:)</code> 与 <code>show(_:)</code> 没有系统回调，改完即收尾。</p>
     </div>
   </details>
   <details>
@@ -741,15 +753,30 @@ open class PageCoordinator&lt;Route: Routable&gt;: ViewCoordinator&lt;Route, Pag
 
 <section id="results">
   <h2>实测结果</h2>
-  <p>实现后填写。</p>
+  <p>提交 <code>fd15178</code>，Xcode 27.2，macOS 27.2：</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>验证</th><th>退出码</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>macOS <code>swift test</code></td><td class="numeric">0</td><td>114 条</td></tr>
+      <tr><td>macOS <code>swift test --traits StateRestoration</code></td><td class="numeric">0</td><td>137 条</td></tr>
+      <tr><td>Catalyst 包测试</td><td class="numeric">0</td><td>181 条</td></tr>
+      <tr><td>Catalyst 窗口测试（<code>TestHost</code>）</td><td class="numeric">0</td><td>97 条</td></tr>
+      <tr><td>iOS、tvOS、visionOS 编译</td><td class="numeric">0</td><td>自有代码 0 警告</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>侧滑返回在 iPhone 模拟器（iOS 26.5、27.2）上划过六种情形，结果都正确：系统动画、app 的 delegate 提供动画、自定义动画的完成 / 慢滑取消 / 轻划、自定义动画之后再用系统侧滑。没有在真机上跑。</p>
 </section>
 
 <section id="follow-ups">
   <h2>后续项</h2>
   <ul>
+    <li><strong>归档两个旧仓库</strong>：归档 CocoaCoordinator 与 XCoordinator fork（步骤 13），等 RV 两端整体验收。</li>
     <li><strong>其余下游的迁移</strong>：CodeOrganizer 用量最大（45 个文件），其次 StarLight、NeteaseCloudMusicUploader；FormMaster 要先提到 iOS 15。各自另开提案。</li>
     <li><strong>AppKitPlus 导航控制器的转场</strong>：RV 的 <code>Transition+Navigation.swift</code> 以后可以用一个 trait 收进 <code>AppKitCoordinator</code>；先在 RV 里稳定。</li>
     <li><strong>随库提供测试替身</strong>：RV 自己写了两个 <code>MockRouter</code> 和一个「未实现」路由器，以后可以做成一个测试支持产品。</li>
+    <li><strong>放在容器里被一起关掉的子协调器</strong>：根控制器在被呈现的导航控制器里时，子协调器关掉整个导航控制器后，要等父协调器下一次转场才离开 <code>children</code>，因为那时它的根控制器还有 <code>parent</code>。XCoordinator 相同；要改得重新定义「在界面上」，不能误剪还没进窗口的容器。</li>
     <li><strong>用户下滑关闭 sheet 后的剪枝</strong>：与 XCoordinator 现状相同，要等下一次转场才剪；另行评估。</li>
   </ul>
 </section>
@@ -757,7 +784,7 @@ open class PageCoordinator&lt;Route: Routable&gt;: ViewCoordinator&lt;Route, Pag
 <section id="log">
   <h2>决策日志</h2>
   <details>
-    <summary>12 条，最近一条：Accepted</summary>
+    <summary>19 条，最近一条：Implemented</summary>
     <div class="details-body">
       <div class="table-wrap">
       <table>
@@ -774,7 +801,14 @@ open class PageCoordinator&lt;Route: Routable&gt;: ViewCoordinator&lt;Route, Pag
           <tr><td class="numeric">2026-12-26</td><td>归档与历史</td><td>用户定：RV 验收后归档两个旧仓库；新仓库延续 CocoaCoordinator 的提交历史</td></tr>
           <tr><td class="numeric">2026-12-26</td><td>UIKit 测试分两层</td><td>无宿主时不能创建窗口：不需要窗口的跑包测试，需要窗口的放进最小宿主 App</td></tr>
           <tr><td class="numeric">2026-12-26</td><td><code>present</code> 被拒绝时由库收尾</td><td>UIKit 此时不调用 completion，会让整串转场停住</td></tr>
+          <tr><td class="numeric">2026-12-26</td><td><code>present</code> 区分推迟与拒绝</td><td>宿主正在转场时呈现只是推迟，此刻 <code>presentingViewController</code> 也是 <code>nil</code>；改为看 completion 闭包是否被释放，窗口测试证实三种情况都成立</td></tr>
+          <tr><td class="numeric">2026-12-26</td><td>窗口测试用 Catalyst 加宿主 App</td><td>实测成立，不需要为库的测试启动 iOS 模拟器</td></tr>
+          <tr><td class="numeric">2026-12-26</td><td>协调器只有一个父节点，持有按次计</td><td>自审发现同一协调器会同时挂在两个父节点下，任一方移除都拆掉它的子树；两次转场的持有也会互相扣掉</td></tr>
+          <tr><td class="numeric">2026-12-26</td><td>动画方法按需声明</td><td>RV 在 iPhone 模拟器上侧滑返回失效，逐个变体试出 UIKit 只看 delegate 有没有实现该方法</td></tr>
           <tr><td class="numeric">2026-12-26</td><td>Accepted</td><td>用户批准，开始实现；再加两道工序：每步交给 subagent、几步同时做（步骤 6、7、9）</td></tr>
+          <tr><td class="numeric">2026-12-27</td><td>换窗口内容前先关掉旧内容弹出的东西</td><td>旧内容离开窗口后，它和它的子控制器弹出的 sheet 没有 <code>.dismiss()</code> 够得到；<code>setRoot(for:)</code> 与 <code>.show(_:)</code> 共用一个实现</td></tr>
+          <tr><td class="numeric">2026-12-27</td><td>不改的审查发现单独留档</td><td>放在 <code>docs/ReviewAdjudications.md</code>，以后的审查先对照它</td></tr>
+          <tr><td class="numeric">2026-12-27</td><td>Implemented</td><td>随 0.1.0 合进 <code>main</code>，取号 0004。配套文档是 README 与迁移指南；没有新术语要登记</td></tr>
         </tbody>
       </table>
       </div>

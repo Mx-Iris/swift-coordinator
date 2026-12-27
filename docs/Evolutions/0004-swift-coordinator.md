@@ -1,13 +1,13 @@
-# Draft - swift-coordinator：AppKit 与 UIKit 共用的协调器库
+# 0004 - swift-coordinator：AppKit 与 UIKit 共用的协调器库
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-26
 - **最后更新**: 2026-12-27
 - **所属愿景**: 无
 - **关联提案**: 同批起草：RuntimeViewer 仓库的《迁移到 swift-coordinator》（`Documentations/Evolutions/draft-adopt-swift-coordinator.md`）。它的试迁排在本提案检查点 C1 之后，本提案的发版与归档排在它的验收之后。本库前序：[协调器核心抽象收敛](0002-core-abstraction-consolidation.md)、[公开 API 细节清理与 Rx 扩展对齐](0003-public-api-surface-cleanup.md)
 - **实现分支 / PR**: `feature/uikit-support`
-- **配套文档**: 待定 —— 落地时登记新仓库的 README、`docs/MigratingToSwiftCoordinator.md`
+- **配套文档**: [README](../../README.md)、[迁移指南](../MigratingToSwiftCoordinator.md)、[审查裁决清单](../ReviewAdjudications.md)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -614,6 +614,7 @@ C2. **检查点：RV 试迁通过（完成）** —— 依赖：步骤 11、RV �
 
 ## 后续项
 
+- **归档两个旧仓库**：归档 CocoaCoordinator 与 XCoordinator fork（步骤 13），等 RV 两端整体验收。
 - **其余下游的迁移**：CodeOrganizer 用量最大（45 个文件），其次 StarLight、NeteaseCloudMusicUploader；FormMaster 要先提到 iOS 15。各自另开提案。
 - **AppKitPlus 导航控制器的转场**：RV 的 `Transition+Navigation.swift` 与 UIKit 端的导航转场同形，以后可以用一个 trait 收进 `AppKitCoordinator`；先在 RV 里稳定。
 - **随库提供测试替身**：RV 自己写了两个记录路由的 `MockRouter` 和一个「未实现」路由器，以后可以做成一个测试支持产品。
@@ -642,3 +643,4 @@ C2. **检查点：RV 试迁通过（完成）** —— 依赖：步骤 11、RV �
 | 2026-12-26 | Accepted | 用户批准，开始实现；可选工序改为再加两道：每步交给 subagent、几步同时做（步骤 6、7、9） |
 | 2026-12-27 | 换窗口内容前先关掉旧内容弹出的东西 | 旧内容离开窗口后，它和它的子控制器弹出的 sheet 没有 `.dismiss()` 够得到；`setRoot(for:)` 与 `.show(_:)` 共用一个实现 |
 | 2026-12-27 | 不改的审查发现单独留档 | 放在 `docs/ReviewAdjudications.md`，以后的审查先对照它 |
+| 2026-12-27 | Implemented | 随 0.1.0 合进 `main`，取号 0004。配套文档是 README 与迁移指南；没有新术语要登记 |
