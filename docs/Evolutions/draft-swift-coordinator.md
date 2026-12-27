@@ -258,7 +258,7 @@ public struct TransitionOptions: Sendable {
 }
 ```
 
-`duration` 与 `timingFunction` 只在系统把动画交给库控制的地方有效（AppKit 的分栏收展、内嵌切换）；UIKit 端忽略，文档注释写明。`CAMediaTimingFunction` 是不可变对象，若 SDK 未标 `Sendable`，存储属性用 `nonisolated(unsafe)` 并注明理由。
+`duration` 与 `timingFunction` 只在系统把动画交给库控制的地方有效：AppKit 的分栏收展两者都用，内嵌切换只用 `duration`（AppKit 固定用自己的曲线）；UIKit 端忽略，文档注释写明。`CAMediaTimingFunction` 是不可变对象，若 SDK 未标 `Sendable`，存储属性用 `nonisolated(unsafe)` 并注明理由。
 
 ### CoordinatorSupport
 
@@ -377,7 +377,7 @@ extension Transition where ViewController: UIPageViewController {
 
 `performTransition` 与 `trigger` 强引用协调器直到转场结束：子协调器自己关闭后会被父节点释放，弱引用会丢掉调用方的 completion。AppKit 端的 `trigger` 同样改为强引用。`.route(_:on:)` 指向自己或祖先时不把它加为子节点，否则树会成环；这条规则放在共用的 `CoordinatorNode` 里，两端都有效。`.route(_:on:)` 的 `presentables` 只列被转交的协调器，它那条转场要展示的由它自己收养。
 
-容器内容的改动（push、pop、set、`show`、`showDetail`、切换标签）共用一个内部实现，因为 UIKit 在别的转场进行中时会推迟改动：改动前记下已有的 `transitionCoordinator`；改动后已经到位、又没有属于自己的动画就立即收尾，有就等它结束；还没到位就等前一个转场结束再看一次。每条路径都会终止，确认改动没有发生时记警告并收尾。
+容器内容的改动（push、pop、set、`show`、`showDetail`、切换标签）共用一个内部实现，因为 UIKit 在别的转场进行中时会推迟改动：改动前记下已有的 `transitionCoordinator`；改动后已经到位、又没有属于自己的动画就立即收尾，有就等它结束；还没到位就等前一个转场结束再看一次。前一个改动没到位时，后一个排在它后面发起，这样 `pop` 取到的总是真实的栈顶。每条路径都会终止，确认改动没有发生时记警告并收尾。`show` / `showDetail` 先找出真正接手的容器；UIKit 会自己呈现的情形改走库的呈现路径。
 
 返回手势：导航控制器的 delegate 只要实现了 `navigationController(_:animationControllerFor:from:to:)`，哪怕返回 `nil`，UIKit 就关掉自己的侧滑返回。所以 `NavigationAnimationDelegate` 平时不声明这个方法，只在用到自定义动画、或用户的 delegate 实现了它时才声明，并在那期间接管手势。`set(_:for:)` 与 `show(_:)` 没有系统回调，改完即收尾。
 
@@ -531,7 +531,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 宿主不在窗口里时，present 照样 completion 并记警告，`.multiple` 的下一步照常执行
      - 宿主 App 里显示窗口后，present 与 dismiss 都能完成
    - 验收：包的 scheme 以 `platform=macOS,variant=Mac Catalyst` 跑 `xcodebuild test`，再在 `TestHost` 里跑需要窗口的测试（都带 10 分钟时限） → 退出码 0
-   - 证据：Catalyst 包测试 `-only-testing:UIKitCoordinatorTests` → 退出码 0，136 条；`TestHost` → 退出码 0，39 条，其中呈现 11 条。两者覆盖步骤 5–7
+   - 证据：Catalyst 包测试 → 退出码 0，181 条（`UIKitCoordinatorTests` 166 条）；`TestHost` → 退出码 0，97 条。两次运行覆盖步骤 5–8，在两轮自审的修复都合入之后跑
 6. **导航与分栏（完成）** —— 改动地图 `Navigation/`、`Split/`
    - 依赖：步骤 5
    - 行为：
@@ -543,7 +543,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 用户通过 `delegate` 设置的导航 delegate 照常收到回调
      - `.set(_:for:)` 设置指定列，`.show(_:)` 在折叠的分栏里把该列带到前面
    - 验收：同步骤 5 的命令 → 退出码 0
-   - 证据：同步骤 5 的两次运行；窗口测试覆盖带动画的 push、返回按钮后剪枝、折叠分栏时 `.show(.secondary)`。侧滑返回用最小 app 在 iPhone 模拟器（iOS 26.5、27.2）上划过，三种情形都返回
+   - 证据：同步骤 5 的两次运行；别的转场进行中的改动由 `testPushWithoutAnimationDuringACustomPush`、`testPopAfterAPostponedPushPopsWhatWasPushed` 等覆盖。侧滑返回用最小 app 在 iPhone 模拟器（iOS 26.5、27.2）上划过
 7. **标签页与分页（完成）** —— 改动地图 `Tab/`、`Page/`
    - 依赖：步骤 5
    - 行为：
@@ -559,7 +559,7 @@ open class PageCoordinator<Route: Routable>: ViewCoordinator<Route, PageTransiti
      - 注销交互转场后，手势不再触发路由
      - 手势完成的交互转场报告路由完成，被取消的不报告；手势先于转场结束时也一样
    - 验收：同步骤 5 的命令 → 退出码 0
-   - 证据：`TestHost` → 退出码 0，64 条，其中交互转场 25 条；Catalyst 包测试 → 退出码 0，136 条。修前失败：手势在转场真正开始前取消时，页面照样推入并被报告；注销时转场冻住
+   - 证据：同步骤 5 的两次运行。修前失败：手势在转场真正开始前取消时，页面照样推入并被报告；注销时转场冻住
 
 C1. **检查点：两端都能用（完成）** —— 依赖：步骤 3、8
    - 验收：macOS、Mac Catalyst、iOS、visionOS、tvOS 五个目标各编译一次 → 全部退出码 0；macOS 与 Catalyst 的全部测试 → 退出码 0。到这里 RV 提案可以依赖本库的功能分支开始试迁
@@ -576,7 +576,7 @@ C1. **检查点：两端都能用（完成）** —— 依赖：步骤 3、8
    - 依赖：步骤 9
    - 行为：所有模块在 Swift 6 模式与新包默认开关下编译，没有并发警告；行为不变
    - 验收：C1 的五个目标重编 → 退出码 0，日志里没有 `warning:`；全部测试 → 退出码 0
-   - 证据：七项验证的日志里 `Sources/`、`Tests/` 下 `warning:` 为 0；`swift test` 默认 98 条、带 trait 120 条，Catalyst 151 条，全部通过
+   - 证据：七项验证的日志里 `Sources/`、`Tests/` 下 `warning:` 为 0；`swift test` 默认 101 条、带 trait 124 条，Catalyst 181 条，全部通过
 11. **文档（完成）** —— 改动地图文档几行
    - 依赖：步骤 10
    - 行为：README 覆盖两个平台的最小示例；迁移对照表覆盖「影响」一节的全部条目；LICENSE 有两份版权声明；`CLAUDE.md` 的约束与现状一致
