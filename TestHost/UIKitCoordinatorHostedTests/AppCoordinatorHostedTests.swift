@@ -1,5 +1,6 @@
 import UIKit
-import UIKitCoordinator
+// For `SceneRequest.defaultTimeLimit`.
+@testable import UIKitCoordinator
 import XCTest
 
 @MainActor
@@ -19,10 +20,15 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         var receivedActivityTypes: [String] = []
         var completionCount = 0
         var completionCountWhenConnecting: Int?
+        let requestStopwatch = RequestStopwatch()
 
         let sessionIdentifier = try await openScene(
             requestedBy: {
-                appCoordinator.trigger(.openDocument(name: "Report"), with: .default) { completionCount += 1 }
+                requestStopwatch.start()
+                appCoordinator.trigger(.openDocument(name: "Report"), with: .default) {
+                    requestStopwatch.stop()
+                    completionCount += 1
+                }
             },
             isRequestFinished: { completionCount > 0 },
             connecting: { windowScene, connectionOptions in
@@ -39,6 +45,7 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         XCTAssertEqual(receivedDocumentNames, ["Report"])
         XCTAssertEqual(connectedWindowScene(withSessionIdentifier: sessionIdentifier)?.session.role, .windowApplication)
         try await waitUntil("opening completes") { completionCount > 0 }
+        try assertTheSystemEndedTheRequest(requestStopwatch)
         XCTAssertEqual(completionCountWhenConnecting, 0)
         XCTAssertEqual(appCoordinator.completedRouteRecord, [.openDocument(name: "Report")])
         // Completing prunes, and the scene that was opened stays.
@@ -54,13 +61,18 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         let firstSessionIdentifier = try await openScene(for: appCoordinator)
         try await openScene(for: appCoordinator)
         let connectedSessionIdentifiers = connectedSessionIdentifiers()
+        let activatedCoordinator = try sceneCoordinator(withSessionIdentifier: firstSessionIdentifier, in: appCoordinator)
         var completionCount = 0
+        let requestStopwatch = RequestStopwatch()
 
-        appCoordinator.performTransition(.activateScene(try sceneCoordinator(withSessionIdentifier: firstSessionIdentifier, in: appCoordinator))) {
+        requestStopwatch.start()
+        appCoordinator.performTransition(.activateScene(activatedCoordinator)) {
+            requestStopwatch.stop()
             completionCount += 1
         }
 
         try await waitUntil("activating completes") { completionCount > 0 }
+        try assertTheSystemEndedTheRequest(requestStopwatch)
         // Long enough for a scene that was opened or closed by mistake to connect or disconnect.
         _ = await becomesTrue(within: 0.5) { completionCount > 1 }
         XCTAssertEqual(completionCount, 1)
@@ -78,12 +90,18 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         weak let closedCoordinator = try sceneCoordinator(withSessionIdentifier: closedSessionIdentifier, in: appCoordinator)
         XCTAssertEqual(appCoordinator.children.count, 2)
         var completionCount = 0
+        let requestStopwatch = RequestStopwatch()
 
         if let closedCoordinator {
-            appCoordinator.performTransition(.closeScene(closedCoordinator)) { completionCount += 1 }
+            requestStopwatch.start()
+            appCoordinator.performTransition(.closeScene(closedCoordinator)) {
+                requestStopwatch.stop()
+                completionCount += 1
+            }
         }
 
         try await waitUntil("closing completes") { completionCount > 0 }
+        try assertTheSystemEndedTheRequest(requestStopwatch)
         try await waitUntil("the scene is gone") { connectedWindowScene(withSessionIdentifier: closedSessionIdentifier) == nil }
         try await waitUntil("its coordinator leaves the application's") { appCoordinator.children.count == 1 }
         try await waitUntil("its coordinator is released") { closedCoordinator == nil }
@@ -189,6 +207,17 @@ final class AppCoordinatorHostedTests: HostedTestCase {
 
     // MARK: Helpers
 
+    /// A request also completes when its time limit has passed. That it has done so much earlier
+    /// shows that the system has reported an error or released the handler.
+    private func assertTheSystemEndedTheRequest(
+        _ requestStopwatch: RequestStopwatch,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let duration = try XCTUnwrap(requestStopwatch.duration, file: file, line: line)
+        XCTAssertLessThan(duration, SceneRequest.defaultTimeLimit / 2, file: file, line: line)
+    }
+
     /// Opens a scene without the library, whose coordinator only `appCoordinator` retains.
     @discardableResult
     private func openScene(
@@ -234,6 +263,22 @@ final class AppCoordinatorHostedTests: HostedTestCase {
         defer { object_setClass(application, originalClass) }
         body()
         return RefusingApplication.requests
+    }
+}
+
+/// Measures the time from a request to its first completion.
+@MainActor
+private final class RequestStopwatch {
+    private var startTime: TimeInterval?
+    private(set) var duration: TimeInterval?
+
+    func start() {
+        startTime = ProcessInfo.processInfo.systemUptime
+    }
+
+    func stop() {
+        guard duration == nil, let startTime else { return }
+        duration = ProcessInfo.processInfo.systemUptime - startTime
     }
 }
 

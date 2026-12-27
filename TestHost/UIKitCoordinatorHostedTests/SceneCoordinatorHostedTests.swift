@@ -241,6 +241,83 @@ final class SceneCoordinatorHostedTests: HostedTestCase {
         }
     }
 
+    /// Its coordinator changes hands before the transition starts, not when it ends. Another route
+    /// that finishes in the meantime prunes the previous content's coordinator with its subtree.
+    func testCoordinatorTakenOverStaysWhenAnotherTransitionEndsBeforeShowDoes() async throws {
+        for style in [UIModalPresentationStyle.fullScreen, .pageSheet] {
+            let description = "style \(style.rawValue)"
+            let previousCoordinator = RecordingViewCoordinator()
+            let sceneCoordinator = try await openSceneCoordinator(content: previousCoordinator)
+            let presentedCoordinator = RecordingViewCoordinator()
+            presentedCoordinator.rootViewController.modalPresentationStyle = style
+            let nestedCoordinator = RecordingViewCoordinator()
+            presentedCoordinator.addChild(nestedCoordinator)
+            try await perform(.present(presentedCoordinator), on: previousCoordinator)
+            XCTAssertTrue(presentedCoordinator.parent === previousCoordinator, description)
+            let showProbe = CompletionProbe()
+            let otherProbe = CompletionProbe()
+
+            // The animation of the dismissal keeps `.show(_:)` from ending at once.
+            presentedCoordinator.rootViewController.dismiss(animated: true)
+            sceneCoordinator.performTransition(.show(presentedCoordinator)) { showProbe.recordCall() }
+            sceneCoordinator.performTransition(.none()) { otherProbe.recordCall() }
+
+            XCTAssertEqual(showProbe.callCount, 0, description)
+            XCTAssertEqual(otherProbe.callCount, 1, description)
+            XCTAssertTrue(sceneCoordinator.hasChild(presentedCoordinator), description)
+            XCTAssertTrue(presentedCoordinator.parent === sceneCoordinator, description)
+            XCTAssertTrue(presentedCoordinator.hasChild(nestedCoordinator), description)
+
+            try await waitUntil("show completes, \(description)") { showProbe.callCount > 0 }
+            XCTAssertEqual(sceneCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(presentedCoordinator)], description)
+            XCTAssertTrue(presentedCoordinator.parent === sceneCoordinator, description)
+            XCTAssertTrue(presentedCoordinator.hasChild(nestedCoordinator), description)
+        }
+    }
+
+    ///
+    /// A sheet takes over the window and presents something itself as soon as it is told, a
+    /// permission screen for example. On Mac Catalyst UIKit takes the view of the sheet off the
+    /// screen once more later, and `.show(_:)` puts it back. That must not end the presentation.
+    ///
+    /// A full-screen presentation takes the view of what presents it out of the window, the other
+    /// one does not.
+    ///
+    func testShowKeepsWhatTheNewContentPresentsInTheMeantime() async throws {
+        for style in [UIModalPresentationStyle.fullScreen, .overFullScreen] {
+            let description = "style \(style.rawValue)"
+            let sceneCoordinator = try await openSceneCoordinator(content: RecordingViewCoordinator())
+            let contentCoordinator = RecordingViewCoordinator()
+            let contentViewController = contentCoordinator.rootViewController
+            contentViewController.modalPresentationStyle = .pageSheet
+            try await perform(.present(contentCoordinator), on: sceneCoordinator)
+            let upperViewController = UIViewController()
+            upperViewController.modalPresentationStyle = style
+            let upperPresentationProbe = CompletionProbe()
+            contentCoordinator.onPresented = {
+                contentViewController.present(upperViewController, animated: false) { upperPresentationProbe.recordCall() }
+            }
+
+            try await perform(.show(contentCoordinator), on: sceneCoordinator)
+            try await waitUntil("the new content has presented, \(description)") { upperPresentationProbe.callCount > 0 }
+            // Whatever UIKit still does at the end of the sheet.
+            _ = await becomesTrue(within: 0.5) { false }
+
+            XCTAssertTrue(sceneCoordinator.window.rootViewController === contentViewController, description)
+            XCTAssertTrue(contentViewController.presentedViewController === upperViewController, description)
+            XCTAssertTrue(upperViewController.presentingViewController === contentViewController, description)
+            XCTAssertTrue(upperViewController.viewIfLoaded?.window === sceneCoordinator.window, description)
+
+            upperViewController.dismiss(animated: false)
+            try await waitUntil("the presentation ends, \(description)") { contentViewController.presentedViewController == nil }
+            try await waitUntil("the content is in the window, \(description)") {
+                contentViewController.viewIfLoaded?.window === sceneCoordinator.window
+            }
+            XCTAssertTrue(sceneCoordinator.window.rootViewController === contentViewController, description)
+            XCTAssertEqual(sceneCoordinator.children.map(ObjectIdentifier.init), [ObjectIdentifier(contentCoordinator)], description)
+        }
+    }
+
     func testShowDismissesEveryLayerThatThePreviousContentPresents() async throws {
         for style in [UIModalPresentationStyle.fullScreen, .pageSheet] {
             let description = "style \(style.rawValue)"

@@ -448,6 +448,30 @@ final class CoordinatorTests: XCTestCase {
         }
     }
 
+    ///
+    /// The coordinator changes hands before the transition starts, not when it ends. Another route
+    /// that finishes in the meantime prunes the previous content's coordinator with its subtree.
+    ///
+    /// `.show(_:)` itself ends before it returns, so the rest of a chain keeps the transition going.
+    ///
+    func testCoordinatorTakenOverStaysWhenAnotherTransitionEndsBeforeTheChainDoes() {
+        var finishChain: PresentationHandler?
+        let unfinishedTransition = BasicSceneTransition(presentables: []) { _, completion in
+            finishChain = completion
+        }
+
+        assertTheSceneTakesOverWhatItsContentPresents { sceneCoordinator, presentedCoordinator in
+            sceneCoordinator.performTransition(.multiple(.show(presentedCoordinator), unfinishedTransition))
+            XCTAssertNotNil(finishChain)
+            sceneCoordinator.performTransition(.none())
+
+            XCTAssertTrue(sceneCoordinator.children.contains { $0 === presentedCoordinator })
+            XCTAssertTrue(presentedCoordinator.parent === sceneCoordinator)
+            XCTAssertEqual(presentedCoordinator.children.count, 1)
+            finishChain?()
+        }
+    }
+
     /// The scene that is handed the route takes the coordinator over, not the one that hands it on.
     func testShowInARouteHandedToTheSceneTakesOverTheCoordinator() {
         let presentedCoordinator = TestViewCoordinator()
