@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>0006 - 两端的示例 app 与 SwiftCoordinator workspace</title>
+<style id="proposal-page-style">
+/* Evolution proposal page, shared style (style A, "Apple documentation").
+   The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
+   previews run sandboxed and read only the previewed file, so each page carries a copy in
+   <style id="proposal-page-style">, written by sync_proposal_styles.py (evolution skill).
+   Edit ProposalPage.css, then run the script; never edit the copy inside a page.
+   Page-specific rules go in a separate <style> block in the page, never here. */
+:root {
+  --background: #ffffff; --foreground: #1d1d1f; --secondary: #6e6e73; --separator: #d2d2d7;
+  --panel: #f5f5f7; --code-background: #f2f2f4; --accent: #0071e3;
+  --added: #1f8a4c; --added-fill: #e3f5ea;
+  --changed: #b26a00; --changed-fill: #fdf0db;
+  --removed: #c62828; --removed-fill: #fbe4e4;
+  --moved: #0066cc; --moved-fill: #e5f0fc;
+  --kept: #6e6e73; --kept-fill: #ececef;
+  --token-keyword: #ad3da4; --token-type: #3900a0; --token-string: #c41a16; --token-number: #1c00cf;
+  --token-comment: #707f8c; --token-macro: #643820;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1c1e; --foreground: #f2f2f7; --secondary: #a1a1a6; --separator: #3a3a3c;
+    --panel: #2c2c2e; --code-background: #2a2a2d; --accent: #4ea1ff;
+    --added: #4cd281; --added-fill: #183826;
+    --changed: #ffb340; --changed-fill: #3d2c10;
+    --removed: #ff6b6b; --removed-fill: #3d1a1a;
+    --moved: #5aa9ff; --moved-fill: #142b45;
+    --kept: #b0b0b5; --kept-fill: #333336;
+    --token-keyword: #fc5fa3; --token-type: #d0a8ff; --token-string: #fc6a5d; --token-number: #d0bf69;
+    --token-comment: #7f8c98; --token-macro: #fd8f3f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground);
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
+.svg-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Header */
+.eyebrow { margin: 0 0 6px; font-size: 13px; color: var(--secondary); }
+.crumb + .crumb::before { content: " / "; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -0.01em; margin: 0 0 12px; }
+h1 code { font-size: 0.8em; }
+.proposal-number { color: var(--secondary); margin-right: 4px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 13px; color: var(--secondary); }
+.meta div { display: flex; gap: 6px; align-items: baseline; }
+.meta dd { margin: 0; color: var(--foreground); }
+.meta dd code { font-size: 12px; }
+.status { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.status-accepted { color: var(--moved); background: var(--moved-fill); }
+.status-in-progress { color: var(--changed); background: var(--changed-fill); }
+.status-implemented { color: var(--added); background: var(--added-fill); }
+.status-rejected, .status-withdrawn { color: var(--removed); background: var(--removed-fill); }
+
+/* Table of contents */
+.toc { margin: 22px 0 8px; padding: 8px 10px; background: var(--panel); border-radius: 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.toc li { margin: 0; }
+.toc a { display: inline-block; padding: 3px 11px; border-radius: 999px; color: var(--accent); text-decoration: none; font-size: 14px; }
+.toc a:hover { background: var(--background); }
+
+/* Text */
+section { scroll-margin-top: 16px; }
+h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+h4 { font-size: 15px; margin: 18px 0 6px; }
+p { margin: 10px 0; }
+a { color: var(--accent); }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--separator); color: var(--secondary); }
+hr { border: none; border-top: 1px solid var(--separator); margin: 24px 0; }
+
+/* Code */
+code { font: 0.86em/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--code-background); padding: 1px 5px; border-radius: 5px; }
+pre { background: var(--code-background); border-radius: 10px; padding: 14px 16px; overflow-x: auto; -webkit-overflow-scrolling: touch; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; }
+.token-keyword { color: var(--token-keyword); font-weight: 600; }
+.token-type { color: var(--token-type); }
+.token-string { color: var(--token-string); }
+.token-number { color: var(--token-number); }
+.token-comment { color: var(--token-comment); }
+.token-macro { color: var(--token-macro); }
+
+/* Callouts */
+.callout { background: var(--panel); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 14px 0; }
+.callout-note { border-left-color: var(--secondary); }
+.callout-warning { border-left-color: var(--changed); }
+.callout-title { margin: 0 0 6px; font-weight: 600; }
+.callout > :last-child { margin-bottom: 0; }
+.callout ol, .callout ul { margin: 6px 0 0; }
+
+/* Diagrams */
+.legend { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--secondary); }
+.legend li { margin: 0; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; vertical-align: -2px; margin-right: 6px; }
+.swatch-added { background: var(--added-fill); border-color: var(--added); }
+.swatch-changed { background: var(--changed-fill); border-color: var(--changed); }
+.swatch-removed { background: var(--removed-fill); border-color: var(--removed); border-style: dashed; }
+.swatch-moved { background: var(--moved-fill); border-color: var(--moved); }
+.swatch-kept { background: var(--kept-fill); border-color: var(--kept); }
+.figure { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.figure-narrow svg { min-width: 0; max-width: 640px; margin: 0 auto; }
+.figure-caption { font-size: 13px; color: var(--secondary); margin-top: 8px; }
+svg text { font: 12px ui-monospace, "SF Mono", Menlo, monospace; fill: var(--foreground); }
+svg .group-label { font-size: 13px; font-weight: 700; }
+svg .caption { font-size: 10.5px; fill: var(--secondary); }
+svg .strike { text-decoration: line-through; }
+svg .group { fill: none; stroke: var(--separator); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .box-added { fill: var(--added-fill); stroke: var(--added); stroke-width: 1.5; }
+svg .box-changed { fill: var(--changed-fill); stroke: var(--changed); stroke-width: 1.5; }
+svg .box-removed { fill: var(--removed-fill); stroke: var(--removed); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg .box-moved { fill: var(--moved-fill); stroke: var(--moved); stroke-width: 1.5; }
+svg .box-kept { fill: var(--kept-fill); stroke: var(--kept); stroke-width: 1.2; }
+svg .arrow { fill: none; stroke: var(--secondary); stroke-width: 1.4; marker-end: url(#arrowhead); }
+svg .arrow-weak { stroke-dasharray: 4 3; }
+svg .arrow-removed { stroke: var(--removed); stroke-dasharray: 4 3; }
+svg .arrowhead { fill: var(--secondary); }
+
+/* Hierarchy trees: nested ul/li drawn with connector lines; never a text tree in a pre */
+.tree { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--separator); border-radius: 12px; padding: 10px 14px; margin: 12px 0;
+  font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree li { position: relative; margin: 0; padding: 3px 0; }
+.tree li li { padding-left: 24px; }
+.tree li li::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--kept); }
+.tree li li:last-child::before { bottom: auto; height: 15px; }
+.tree li li::after { content: ""; position: absolute; left: 8px; top: 15px; width: 12px; border-top: 1px solid var(--kept); }
+.tree .node { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 6px; border: 1.2px solid var(--kept); background: var(--kept-fill); }
+.tree .node-added { border: 1.5px solid var(--added); background: var(--added-fill); }
+.tree .node-changed { border: 1.5px solid var(--changed); background: var(--changed-fill); }
+.tree .node-removed { border: 1.5px dashed var(--removed); background: var(--removed-fill); text-decoration: line-through; }
+.tree .node-moved { border: 1.5px solid var(--moved); background: var(--moved-fill); }
+.tree .type { color: var(--secondary); }
+.tree .note { margin-left: 10px; font-size: 11.5px; color: var(--secondary); overflow-wrap: anywhere; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { border: 1px solid var(--separator); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--panel); font-weight: 600; }
+.numeric { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; white-space: nowrap; padding: 0 7px; border-radius: 5px; font-size: 12px; font-weight: 600; color: var(--kept); background: var(--kept-fill); }
+.tag-added { color: var(--added); background: var(--added-fill); }
+.tag-changed { color: var(--changed); background: var(--changed-fill); }
+.tag-removed { color: var(--removed); background: var(--removed-fill); }
+.tag-moved { color: var(--moved); background: var(--moved-fill); }
+
+/* Collapsible sections */
+details { border: 1px solid var(--separator); border-radius: 12px; margin: 12px 0; overflow: hidden; }
+summary { cursor: pointer; list-style: none; padding: 11px 16px; font-weight: 600; background: var(--panel); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 1em; color: var(--secondary); -webkit-transition: -webkit-transform 0.15s; transition: transform 0.15s; }
+details[open] > summary::before { -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+details[open] > summary { border-bottom: 1px solid var(--separator); }
+.details-body { padding: 4px 16px 12px; }
+
+@media (max-width: 640px) {
+  .page { padding: 20px 16px 56px; }
+  h1 { font-size: 23px; }
+}
+</style>
+</head>
+<body>
+<svg class="svg-definitions" aria-hidden="true" focusable="false">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
+</svg>
+<div class="page">
+
+<header class="doc-header">
+  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">0006</span></p>
+  <h1><span class="proposal-number">0006</span> 两端的示例 app 与 SwiftCoordinator workspace</h1>
+  <dl class="meta">
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
+    <div><dt>最后更新</dt><dd>2026-12-27</dd></div>
+    <div><dt>项目类型</dt><dd>库</dd></div>
+    <div><dt>原文</dt><dd><code>0006-example-apps.md</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <ol>
+    <li><a href="#summary">摘要</a></li>
+    <li><a href="#architecture">架构图</a></li>
+    <li><a href="#interface">界面原型图</a></li>
+    <li><a href="#proposal">提议方案</a></li>
+    <li><a href="#map">改动地图</a></li>
+    <li><a href="#impact">影响</a></li>
+    <li><a href="#steps">落地步骤</a></li>
+    <li><a href="#motivation">动机</a></li>
+    <li><a href="#research">调研</a></li>
+    <li><a href="#design">详细设计</a></li>
+    <li><a href="#results">实测结果</a></li>
+    <li><a href="#follow-ups">后续项</a></li>
+    <li><a href="#log">决策日志</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<section id="summary">
+<h2>摘要</h2>
+<p>仓库里多了两个能直接运行的小 app，一个用 AppKit、一个用 UIKit，做同一件事：登录、浏览书库、加一本书、把书开到单独的窗口。两者共用路由和视图模型，只有协调器和界面不同。根目录的 <code>SwiftCoordinator.xcworkspace</code> 把库、示例和 <code>TestHost</code> 放在一起打开。库的代码没有改动。</p>
+</section>
+
+<section id="architecture">
+<h2>架构图</h2>
+<ul class="legend"><li><i class="swatch swatch-added"></i>新增</li><li><i class="swatch swatch-kept"></i>不变</li></ul>
+<div class="figure">
+<svg viewBox="0 0 1000 350" role="img" aria-label="What the workspace contains">
+<rect class="group" x="10" y="10" width="980" height="330" rx="10"/><text class="group-label" x="22" y="30">SwiftCoordinator.xcworkspace</text>
+<rect class="group" x="30" y="50" width="640" height="196" rx="10"/><text class="group-label" x="42" y="70">Examples.xcodeproj</text>
+<rect class="box-added" x="50" y="86" width="600" height="50" rx="6"/><text x="62" y="106">Shared</text><text class="caption" x="62" y="124">routes, view models, model</text>
+<rect class="box-added" x="50" y="180" width="290" height="50" rx="6"/><text x="62" y="200">AppKitExample</text><text class="caption" x="62" y="218">coordinators, screens, icon</text>
+<rect class="box-added" x="360" y="180" width="290" height="50" rx="6"/><text x="372" y="200">UIKitExample</text><text class="caption" x="372" y="218">coordinators, screens, icon</text>
+<rect class="box-kept" x="50" y="270" width="290" height="50" rx="6"/><text x="62" y="290">AppKitCoordinator</text><text class="caption" x="62" y="308">package product</text>
+<rect class="box-kept" x="360" y="270" width="290" height="50" rx="6"/><text x="372" y="290">UIKitCoordinator</text><text class="caption" x="372" y="308">package product</text>
+<rect class="box-kept" x="700" y="86" width="270" height="50" rx="6"/><text x="712" y="106">SwiftCoordinator</text><text class="caption" x="712" y="124">package product, no view types</text>
+<rect class="box-kept" x="700" y="270" width="270" height="50" rx="6"/><text x="712" y="290">TestHost.xcodeproj</text><text class="caption" x="712" y="308">hosted tests</text>
+<path class="arrow" d="M 195 180 L 195 136"/>
+<path class="arrow" d="M 505 180 L 505 136"/>
+<path class="arrow" d="M 195 230 L 195 270"/>
+<path class="arrow" d="M 505 230 L 505 270"/>
+<path class="arrow" d="M 650 111 L 700 111"/>
+</svg>
+</div>
+<p class="figure-caption">箭头指向被依赖的一方。</p>
+<div class="figure">
+<svg viewBox="0 0 1000 530" role="img" aria-label="The coordinators of both apps">
+<rect class="box-added" x="330" y="10" width="340" height="64" rx="6"/><text x="342" y="30">ExampleAppCoordinator</text><text class="caption" x="342" y="48">AppRoute</text><text class="caption" x="342" y="65">opens windows, signs all of them in or out</text>
+<rect class="box-added" x="330" y="110" width="340" height="64" rx="6"/><text x="342" y="130">MainSceneCoordinator</text><text class="caption" x="342" y="148">SceneRoute, one per window</text><text class="caption" x="342" y="165">welcome, library, or one book</text>
+<rect class="group" x="10" y="214" width="480" height="210" rx="10"/><text class="group-label" x="22" y="234">AppKit</text>
+<rect class="box-added" x="30" y="250" width="220" height="64" rx="6"/><text x="42" y="270">LibraryCoordinator</text><text class="caption" x="42" y="288">LibraryRoute</text><text class="caption" x="42" y="305">split view</text>
+<rect class="box-added" x="270" y="250" width="200" height="64" rx="6"/><text x="282" y="270">BookCoordinator</text><text class="caption" x="282" y="288">BookRoute</text><text class="caption" x="282" y="305">alone in a window</text>
+<rect class="box-added" x="30" y="344" width="220" height="64" rx="6"/><text x="42" y="364">BookCoordinator</text><text class="caption" x="42" y="382">BookRoute</text><text class="caption" x="42" y="399">next to the list</text>
+<rect class="group" x="510" y="214" width="480" height="304" rx="10"/><text class="group-label" x="522" y="234">UIKit</text>
+<rect class="box-added" x="530" y="250" width="220" height="64" rx="6"/><text x="542" y="270">HomeCoordinator</text><text class="caption" x="542" y="288">HomeRoute</text><text class="caption" x="542" y="305">tabs</text>
+<rect class="box-added" x="770" y="250" width="200" height="64" rx="6"/><text x="782" y="270">BookCoordinator</text><text class="caption" x="782" y="288">BookRoute</text><text class="caption" x="782" y="305">alone in a window</text>
+<rect class="box-added" x="530" y="344" width="220" height="64" rx="6"/><text x="542" y="364">LibraryCoordinator</text><text class="caption" x="542" y="382">LibraryRoute</text><text class="caption" x="542" y="399">navigation stack</text>
+<rect class="box-added" x="530" y="438" width="220" height="64" rx="6"/><text x="542" y="458">BookCoordinator</text><text class="caption" x="542" y="476">BookRoute</text><text class="caption" x="542" y="493">pushed</text>
+<path class="arrow" d="M 500 74 L 500 110"/>
+<path class="arrow" d="M 400 174 L 140 250"/>
+<path class="arrow" d="M 450 174 L 370 250"/>
+<path class="arrow" d="M 560 174 L 640 250"/>
+<path class="arrow" d="M 620 174 L 870 250"/>
+<path class="arrow" d="M 140 314 L 140 344"/>
+<path class="arrow" d="M 640 314 L 640 344"/>
+<path class="arrow" d="M 640 408 L 640 438"/>
+</svg>
+</div>
+<p class="figure-caption">两端的协调器树。箭头从父节点指向子节点。</p>
+</section>
+
+<section id="interface">
+<h2>界面原型图</h2>
+<div class="figure">
+<svg viewBox="0 0 1000 360" role="img" aria-label="The library window on both platforms">
+<rect class="group" x="10" y="10" width="480" height="340" rx="10"/><text class="group-label" x="22" y="30">AppKit: NSWindow</text>
+<rect class="box-added" x="26" y="40" width="448" height="46" rx="6"/><text x="38" y="60">NSToolbar</text><text class="caption" x="38" y="78">toggleSidebar, New Book: newBook(_:) without a target</text>
+<rect class="box-added" x="26" y="98" width="150" height="236" rx="6"/><text x="38" y="118">BookList</text><text class="caption" x="38" y="136">NSTableView</text><text class="caption" x="38" y="153">.sourceList</text>
+<rect class="box-added" x="188" y="98" width="286" height="236" rx="6"/><text x="200" y="118">BookContainer</text><text class="caption" x="200" y="136">NoBook or</text><text class="caption" x="200" y="153">BookViewController</text>
+<rect class="box-added" x="204" y="196" width="120" height="46" rx="6"/><text x="216" y="216">Facts</text><text class="caption" x="216" y="234">opens a popover</text>
+<rect class="box-added" x="336" y="196" width="124" height="46" rx="6"/><text x="348" y="216">New Window</text><text class="caption" x="348" y="234">AppRoute</text>
+<rect class="group" x="510" y="10" width="480" height="340" rx="10"/><text class="group-label" x="522" y="30">UIKit: UIWindow</text>
+<rect class="box-added" x="526" y="40" width="448" height="46" rx="6"/><text x="538" y="60">UITabBarController</text><text class="caption" x="538" y="78">Library, Settings</text>
+<rect class="box-added" x="526" y="98" width="218" height="236" rx="6"/><text x="538" y="118">BookListViewController</text><text class="caption" x="538" y="136">UICollectionView</text><text class="caption" x="538" y="153">add button: newBook</text>
+<rect class="box-added" x="756" y="98" width="218" height="236" rx="6"/><text x="768" y="118">BookViewController</text><text class="caption" x="768" y="136">pushed</text><text class="caption" x="768" y="153">facts: popover or sheet</text>
+<path class="arrow" d="M 744 216 L 756 216"/>
+</svg>
+</div>
+<div class="tree">
+<ul>
+<li><span class="node node-added">AppKit: NSWindow</span><ul>
+<li><span class="node node-added">NSToolbar</span><span class="note">newBook(_:)，没有 target，沿响应链找到 LibraryCoordinator</span></li>
+<li><span class="node node-added">NSSplitViewController</span><span class="note">LibraryCoordinator</span><ul>
+<li><span class="node node-added">BookListViewController</span><span class="note">NSTableView，diffable data source</span></li>
+<li><span class="node node-added">BookContainerViewController</span><span class="note">NoBookViewController 或 BookViewController</span></li>
+</ul>
+</li>
+<li><span class="node node-added">sheet</span><span class="note">SignInViewController、NewBookViewController</span></li>
+<li><span class="node node-added">popover</span><span class="note">FactsViewController，从 factsButton 弹出</span></li>
+</ul>
+</li>
+<li><span class="node node-added">UIKit: UIWindow</span><ul>
+<li><span class="node node-added">UITabBarController</span><span class="note">HomeCoordinator</span><ul>
+<li><span class="node node-added">UINavigationController</span><span class="note">LibraryCoordinator</span><ul>
+<li><span class="node node-added">BookListViewController</span><span class="note">UICollectionView，diffable data source</span></li>
+<li><span class="node node-added">BookViewController</span><span class="note">BookCoordinator</span></li>
+</ul>
+</li>
+<li><span class="node node-added">UINavigationController</span><ul>
+<li><span class="node node-added">SettingsViewController</span><span class="note">新窗口、在所有窗口登出</span></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><span class="node node-added">sheet</span><span class="note">SignInViewController、NewBookViewController</span></li>
+<li><span class="node node-added">popover</span><span class="note">FactsViewController，窄窗口里是抽屉</span></li>
+</ul>
+</li>
+</ul>
+</div>
+</section>
+
+<section id="proposal">
+<h2>提议方案</h2>
+
+<ul>
+<li><strong>一套路由，两个 app。</strong> <code>Shared</code> 只引用 <code>SwiftCoordinator</code>，放路由、视图模型和数据；某条路由在各平台长什么样，由各自的协调器决定。</li>
+<li><strong>每一层都有代表。</strong> app 层开新窗口、让所有窗口一起换内容；scene 层决定一个窗口显示什么；视图层管分栏、标签页、导航栈；<code>BookCoordinator</code> 既嵌在书库里用，也单独占一个窗口。</li>
+<li><strong>挑能说明问题的转场。</strong> 登录成功后直接换掉窗口内容，弹着的登录表单随之关闭；加完书先关表单再显示新书，用 <code>.multiple</code> 串起来；Mac 端的菜单和工具栏项不设 target，靠响应链找到协调器。</li>
+<li><strong>workspace 照 swift-navigation 的布局</strong>，共享 scheme 随 workspace 提交，库的测试在里面也能直接跑。</li>
+<li><strong>两个 app 各有图标</strong>，用 Icon Composer 格式：同一个「一点通向两处」的图案，Mac 端通向两个窗口，UIKit 端通向两个手机屏幕。</li></ul>
+<div class="callout">
+<p class="callout-title">没问就定的假设</p>
+
+<ul>
+<li>部署目标是 macOS 14、iOS 17，高于库的最低要求：示例可以用较新的系统接口，写得更短。</li>
+<li>登录是假的，任何名字都行；数据只在内存里。</li></ul>
+</div>
+<h3>非目标</h3>
+
+<ul>
+<li><strong>演示全部转场</strong>：README 已逐项列出，示例只挑两端对照得上的。</li>
+<li><strong>给示例写测试</strong>：它们展示的行为，库自己的测试已经覆盖。</li>
+<li><strong>state restoration、RxSwift、交互转场</strong>：各自要额外的依赖或较多代码，会淹没主线。</li></ul>
+</section>
+
+<section id="map">
+<h2>改动地图</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>文件 / 类型</th><th>动作</th><th>改什么</th><th>为什么</th><th>步骤</th></tr></thead>
+<tbody>
+<tr><td><code>Examples/Shared/{Routes,ViewModels,Session,Book}.swift</code></td><td><span class="tag tag-added">新增</span></td><td>四组路由、视图模型、共享状态、样例数据</td><td>两端共用</td><td class="numeric">1</td></tr>
+<tr><td><code>Examples/AppKitExample/Coordinators/*.swift</code></td><td><span class="tag tag-added">新增</span></td><td>app、scene、书库（分栏）、单本书四个协调器</td><td>AppKit 端示例</td><td class="numeric">1</td></tr>
+<tr><td><code>Examples/AppKitExample/{AppDelegate,MainMenu}.swift</code>、<code>Screens/*.swift</code></td><td><span class="tag tag-added">新增</span></td><td>入口、主菜单、各界面</td><td>同上</td><td class="numeric">1</td></tr>
+<tr><td><code>Examples/UIKitExample/Coordinators/*.swift</code></td><td><span class="tag tag-added">新增</span></td><td>app、scene、标签页、书库（导航栈）、单本书五个协调器</td><td>UIKit 端示例</td><td class="numeric">1</td></tr>
+<tr><td><code>Examples/UIKitExample/{AppDelegate,SceneDelegate}.swift</code>、<code>Info.plist</code>、<code>Screens/*.swift</code></td><td><span class="tag tag-added">新增</span></td><td>入口、scene 清单、各界面</td><td>同上</td><td class="numeric">1</td></tr>
+<tr><td><code>Examples/{AppKitExample,UIKitExample}/AppIcon.icon</code></td><td><span class="tag tag-added">新增</span></td><td>Icon Composer 图标</td><td>用户要求有图标</td><td class="numeric">1</td></tr>
+<tr><td><code>Examples/Examples.xcodeproj</code></td><td><span class="tag tag-added">新增</span></td><td>两个 app target，按相对路径依赖本库</td><td>能直接运行</td><td class="numeric">1</td></tr>
+<tr><td><code>SwiftCoordinator.xcworkspace</code></td><td><span class="tag tag-added">新增</span></td><td>引用包、示例、<code>TestHost</code>；共享 scheme <code>swift-coordinator-Package</code></td><td>一处打开，库的测试也能跑</td><td class="numeric">2</td></tr>
+<tr><td><code>Examples/README.md</code>、<code>README.md</code>、<code>CLAUDE.md</code></td><td><span class="tag tag-added">新增</span> <span class="tag tag-changed">改</span></td><td>看什么、怎么打开；workspace 对 <code>xcodebuild</code> 的影响</td><td>文档</td><td class="numeric">2</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="impact">
+<h2>影响</h2>
+<h3>源码兼容性（source compatibility）</h3>
+<p>库的源码没有改动，不发新版本。</p>
+<h3>对开发流程的影响</h3>
+
+<ul>
+<li>根目录的 <code>xcodebuild</code> 命令从此走 workspace，只认共享 scheme；新增测试 target 要同时加进 <code>swift-coordinator-Package</code>。文档里原有的命令不用改。</li>
+<li>依赖本库的项目不受影响：示例不是包的 target。</li></ul>
+</section>
+
+<section id="steps">
+<h2>落地步骤</h2>
+
+<ol>
+<li><strong>两个示例 app、共享代码与图标（完成）</strong> —— 改动地图标步骤 1 的各行
+<ul>
+<li>行为：
+<ul>
+<li>登录后窗口内容换成书库，登录表单随之关闭</li>
+<li>加完一本书，表单先关，再显示这本书</li>
+<li>书能开到单独的窗口，关掉后协调器离开树</li>
+<li>登出时每个窗口都回到欢迎页</li>
+<li>iPhone 上不出现开新窗口的按钮</li></ul>
+</li></ul>
+</li>
+<li><strong>workspace 与文档（完成）</strong> —— 改动地图标步骤 2 的各行
+<ul>
+<li>行为：
+<ul>
+<li>workspace 里能选到两个示例、库测试和 <code>TestHost</code></li>
+<li>文档里的 Catalyst 测试命令照常能用</li></ul>
+</li></ul>
+</li></ol>
+</section>
+
+<section id="motivation">
+<h2>动机</h2>
+
+<ul>
+<li><strong>没有能运行的例子。</strong> README 的示例代码都编进了测试，保证编得过，但看不到效果；<code>TestHost</code> 只是跑窗口测试的空壳，打开是一个空窗口。</li>
+<li><strong>两端同一套写法，没有地方能对照着看。</strong> 0.2.0 之后两端都是 app、scene、视图三层，这是库的主要卖点，却只写在文字里。</li>
+<li><strong>改库的时候没有现成的 app 可以试。</strong> 库、测试宿主各开各的工程。</li></ul>
+</section>
+
+<section id="research">
+<h2>调研</h2>
+
+<ul>
+<li><strong>根目录放 workspace 后，<code>xcodebuild</code> 会自动用它</strong>，而且只列出共享的 scheme：文档里 Catalyst 测试命令用的 <code>swift-coordinator-Package</code> 是自动生成的，随即消失。证据：放入 workspace 前后各跑一次 <code>xcodebuild -list</code>。</li>
+<li><strong>swift-navigation 的做法</strong>：根目录 <code>SwiftNavigation.xcworkspace</code>，引用包本身和 <code>Examples/Examples.xcodeproj</code>，共享 scheme 放在 workspace 的 <code>xcshareddata</code> 里。</li>
+<li><strong>Mac Catalyst 上，窗口的根从标签页控制器换成别的控制器后，标题栏里的标签还在</strong>，标签页控制器已经释放。证据：一个不用本库的最小程序，换根一秒后截图仍有标签；<code>setTabBarHidden(true)</code> 或 <code>titlebar.toolbar = nil</code> 都能清掉，清空 <code>viewControllers</code> 不行。</li></ul>
+</section>
+
+<section id="design">
+<h2>详细设计</h2>
+<p>四组路由按「谁处理得了」分层，视图模型只拿自己那一层的 <code>any Router&lt;…&gt;</code>：</p>
+<pre><code>enum AppRoute: Routable { case newWindow, bookWindow(Book), signIn, signOut }
+enum SceneRoute: Routable { case welcome, signInForm, cancelSignIn, library, book(Book), close }
+enum LibraryRoute: Routable { case list, book(Book), newBook, cancelNewBook, finishNewBook(Book) }
+enum BookRoute: Routable { case facts, openInNewWindow, closeWindow }</code></pre>
+<p>让所有窗口一起换内容，靠协调器树找到每个窗口，再把路由逐个交过去：</p>
+<pre><code>.multiple(
+    .perform { [session] in session.isSignedIn = isSignedIn },
+    .multiple(sceneCoordinators.map { .trigger(route, on: $0) })
+)</code></pre>
+
+<ul>
+<li>UIKit 端由 scene delegate 建立 scene 协调器，新窗口要显示哪本书经 <code>NSUserActivity</code> 传过去；AppKit 端由 app 协调器直接建立并显示。</li>
+<li>AppKit 的窗口会跟着新内容改变大小，<code>MainSceneCoordinator</code> 在换内容前把新视图设成窗口现有的大小。</li>
+<li>UIKit 端在 Mac 上回到欢迎页时清掉标题栏的工具栏，绕开调研里那处系统问题。</li></ul>
+</section>
+
+<section id="results">
+<h2>实测结果</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>验证</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>两个示例经 workspace 编译，Debug 与 Release（macOS、iOS 真机与模拟器、Catalyst）</td><td>退出码 0</td></tr>
+<tr><td><code>xcodebuild test -scheme swift-coordinator-Package</code>（Catalyst，根目录）</td><td>退出码 0，205 条，与 0.2.0 发布时相同</td></tr>
+<tr><td>自动走一遍登录、加书、开窗口、关窗口、登出、再登录，逐步截图并打印协调器树</td><td>界面与协调器树一致，没有残留的节点</td></tr>
+<tr><td>图标</td><td>两个包里都有，浅色、深色、单色齐全</td></tr>
+</tbody>
+</table>
+</div>
+<p>没做的：流程由代码触发路由走完，没有逐个点过按钮和菜单；UIKit 端只在 Mac 上运行过，iPhone 与 iPad 只编译。</p>
+</section>
+
+<section id="follow-ups">
+<h2>后续项</h2>
+
+<ul>
+<li><strong>在 iPhone 与 iPad 上看一遍</strong>：标签页、表单变成抽屉、iPad 上开新窗口。</li>
+<li><strong>示例里的 AppKit 转场类型</strong>：AppKit 端的 <code>Transition</code> 若改成与 UIKit 端同形的单个参数，两端协调器的签名就能完全对上，示例随之更新。</li></ul>
+</section>
+
+<section id="log">
+<h2>决策日志</h2>
+<details>
+<summary>6 条</summary>
+<div class="details-body">
+<div class="table-wrap">
+<table>
+<thead><tr><th>日期</th><th>变更</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td class="numeric">2026-12-27</td><td>做两端各一个</td><td>用户选定；否了只做 UIKit 端</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>加 workspace 与图标</td><td>用户要求；workspace 命名为 <code>SwiftCoordinator</code>，布局照 swift-navigation</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>共享 scheme 放进 workspace</td><td>否了放在 <code>.swiftpm</code> 里：要在 <code>.gitignore</code> 里开口子，与 swift-navigation 也不一致</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>登录状态由 app 协调器统一改</td><td>登录、登出影响所有窗口，正好演示一条路由分发到每个窗口</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>提案补写</td><td>先按「示例不算新功能」直接做了，收尾时照实际代码补上</td></tr>
+<tr><td class="numeric">2026-12-27</td><td>Implemented</td><td>合进 <code>main</code>，取号 0006，不发版。配套文档是 <code>Examples/README.md</code>；没有新术语要登记</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</details>
+</section>
+
+</main>
+</div>
+</body>
+</html>
