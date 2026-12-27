@@ -118,6 +118,24 @@ final class OffscreenWindowController: NSWindowController {
     override func showWindow(_ sender: Any?) {}
 }
 
+/// A window controller that records when its window is loaded. It has the name of a nib, because one
+/// without reports its window as loaded from the start, but makes the window itself: loading a nib
+/// that does not exist fails, and leaves nothing to see.
+final class LoadRecordingWindowController: NSWindowController {
+    private(set) var loadCount = 0
+
+    override var windowNibName: NSNib.Name? {
+        "LoadRecordingWindow"
+    }
+
+    override func loadWindow() {
+        loadCount += 1
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        self.window = window
+    }
+}
+
 /// A scene that shows `content` for every route, in a window that stays off screen.
 @MainActor
 final class ContentSceneCoordinator: SceneCoordinator<TestRoute, SceneTransition> {

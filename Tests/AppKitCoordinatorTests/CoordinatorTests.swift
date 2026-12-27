@@ -109,25 +109,25 @@ final class CoordinatorTests: XCTestCase {
     }
 
     func testSceneCoordinatorWhoseWindowWasNeverLoadedIsRemovableWithoutLoadingIt() {
-        // A nib-based controller: one created without a nib reports its window as
-        // loaded from the start, so it cannot show whether the check loads it.
-        let windowController = NSWindowController(windowNibName: "NeverLoadedWindow")
+        let windowController = LoadRecordingWindowController(window: nil)
         let sceneCoordinator = TestSceneCoordinator(windowController: windowController)
 
         XCTAssertTrue(sceneCoordinator.isRemovableFromParent)
-        XCTAssertFalse(windowController.isWindowLoaded)
+        XCTAssertEqual(windowController.loadCount, 0)
+        XCTAssertNotNil(windowController.window)
+        XCTAssertEqual(windowController.loadCount, 1, "The window controller has to notice when its window is loaded.")
     }
 
     /// A window that was never loaded shows no popover and is in no tab group.
     func testCleaningUpInAWindowThatWasNeverLoadedDoesNotLoadIt() {
-        let windowController = NSWindowController(windowNibName: "NeverLoadedWindow")
+        let windowController = LoadRecordingWindowController(window: nil)
         let sceneCoordinator = TestSceneCoordinator(windowController: windowController)
         for transition in [SceneTransition.closePopoverInContextWindow(), .removeFromTabGroup()] {
             var completionCount = 0
             sceneCoordinator.performTransition(transition) { completionCount += 1 }
             XCTAssertEqual(completionCount, 1)
         }
-        XCTAssertFalse(windowController.isWindowLoaded)
+        XCTAssertEqual(windowController.loadCount, 0)
     }
 
     func testChildThatOverridesRemovabilityIsKeptAfterTheParentsTransition() {
