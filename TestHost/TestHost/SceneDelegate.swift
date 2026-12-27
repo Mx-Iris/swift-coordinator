@@ -13,6 +13,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
 
+    /// The scene coordinator, when a test has the delegate retain it, as that of an app with a single
+    /// window does. The library is not part of this target, so its type is not known here.
+    var sceneCoordinator: AnyObject?
+
     func scene(
         _ scene: UIScene,
         willConnectTo session: UISceneSession,
