@@ -313,7 +313,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
 
 - 已有的协调器、转场、路由不用改。
 - `extension Transition where ViewController …` 照常编译，多一条弃用警告，可以自动修正为 `Target`。
-- 自己实现 `TransitionProtocol` 的类型要把 `ViewController` 改成 `Target`，不改编不过。已知没有这样的下游。
+- 对 `TransitionProtocol` 泛型的代码要改：`where X.ViewController …` 改成 `X.Target`；泛型的 `ViewCoordinator` 子类补上 `where X.Target: UIViewController`。自己实现 `TransitionProtocol` 的类型，只有明写了 `ViewController` 的才要改名。已知没有这样的下游。
 - `ViewCoordinator` 多了一层父类，子类的 `override` 不受影响。
 
 ### 下游影响
@@ -358,7 +358,7 @@ final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransitio
      - 关闭一个已经断开的 scene 照常收尾
    - 验收：`TestHost`（Catalyst，多窗口）→ 退出码 0；最小 app 在 iPhone 模拟器（26.5、27.2）上触发三条路由 → 每条的 completion 都到、app 没退出；在 iPad 模拟器上打开、激活、关闭前台的那个各一次 → 新窗口出现，关闭后 `AppCoordinator` 的子节点减一
    - 证据：
-4. **Rx 入口与文档** —— 改动地图标步骤 4 的各行
+4. **Rx 入口与文档（待验证）** —— 改动地图标步骤 4 的各行
    - 依赖：步骤 3
    - 行为：
      - 三种 UIKit 协调器都有同一个 `rx`

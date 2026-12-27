@@ -93,6 +93,25 @@ final class RouterRxTests: XCTestCase {
         XCTAssertTrue(type(of: reactiveObject) == Reactive<NSObject>.self)
     }
 
+    /// `rx` belongs to every coordinator, not only to those with a view controller. Its type is
+    /// left to inference, as above.
+    func testAppCoordinatorHasTheSameRx() {
+        let coordinator = RxTestAppCoordinator()
+        let reactiveCoordinator = coordinator.rx
+        XCTAssertTrue(type(of: reactiveCoordinator) == ReactiveCoordinator<RxTestRoute>.self)
+        var emittedRoutes: [RxTestRoute] = []
+        let routes = PublishSubject<RxTestRoute>()
+        let disposeBag = DisposeBag()
+        reactiveCoordinator.completedRoutes.subscribe(onNext: { emittedRoutes.append($0) }).disposed(by: disposeBag)
+        routes.bind(to: reactiveCoordinator.trigger()).disposed(by: disposeBag)
+
+        routes.onNext(.first)
+        routes.onNext(.second)
+
+        XCTAssertEqual(coordinator.hookRoutes, [.first, .second])
+        XCTAssertEqual(emittedRoutes, [.first, .second])
+    }
+
     func testCompletedRoutesEmitsWhenTheCompleteTransitionOverrideSkipsSuper() {
         let coordinator = RxTestCoordinator()
         var emittedRoutes: [RxTestRoute] = []

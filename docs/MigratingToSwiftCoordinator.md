@@ -5,6 +5,8 @@ swift-coordinator 0.1.0 replaces two libraries:
 - **CocoaCoordinator** (AppKit). The architecture is the same. The deprecated API is gone, and the modules have new names. See [From CocoaCoordinator](#from-cocoacoordinator).
 - **XCoordinator** (UIKit). The code is adapted from the unreleased 3.0 of XCoordinator and uses the vocabulary of the AppKit side, so more names have changed, and some behavior. See [From XCoordinator](#from-xcoordinator).
 
+Code that already uses swift-coordinator 0.1.0 needs few changes, if any. See [From swift-coordinator 0.1.0](#from-swift-coordinator-010).
+
 The library needs macOS 12, iOS 15, tvOS 15, Mac Catalyst 15 or visionOS 1, and Swift 6.4 (Xcode 27).
 
 ## From CocoaCoordinator
@@ -64,7 +66,7 @@ The table refers to that unreleased 3.0. In 2.x some of the old names differ, fo
 | `Route` (the protocol) | `Routable` |
 | `RouteType` | `Route` |
 | `TransitionType` | `Transition` |
-| `RootViewController` | `ViewController` in transitions, `Transition.ViewController` in coordinators |
+| `RootViewController` | `Target` in transitions, `Transition.Target` in coordinators |
 | `Coordinator` (the protocol) | `Coordinating` |
 | `BaseCoordinator<RouteType, TransitionType>` | `ViewCoordinator<Route, Transition>` |
 | `ViewCoordinator<RouteType>` | `ViewCoordinator<Route, BasicViewTransition>` |
@@ -80,10 +82,11 @@ The table refers to that unreleased 3.0. In 2.x some of the old names differ, fo
 
 | XCoordinator | swift-coordinator |
 |---|---|
-| `extension Transition where RootViewController: …` | `extension Transition where ViewController: …` |
+| `extension Transition where RootViewController: …` | `extension Transition where Target: …` |
 | `Transition(presentables: [], animationInUse: nil) { rootViewController, options, completion in … completion?() }` | `Transition { context, completion in … completion() }`, with `context.viewController` and `context.options` |
 | `animationInUse:` | `animation:` |
 | `ViewCoordinator(rootViewController:)` without an initial route | `ViewCoordinator(rootViewController:initialRoute: nil)`. `initialRoute` has no default value any more |
+| `coordinator.setRoot(for: window)` | Unchanged. Or let a `SceneCoordinator` make the window, and show the coordinator with `.show(_:)`; see [Windows](#windows) |
 | `.select(index:)` | `.selectItem(at:)` |
 | `TabBarCoordinator(tabs:select:)` with an `Int` | `TabBarCoordinator(tabs:selectItemAt:)` |
 | `PageCoordinator(pages:…)` with the default `rootViewController` | Unchanged: the initializer that takes a `transitionStyle` creates the page view controller. The initializer that takes a `rootViewController` has no default for it any more |
@@ -93,6 +96,25 @@ The table refers to that unreleased 3.0. In 2.x some of the old names differ, fo
 | `registerParent(_:)`, `childTransitionCompleted()` | Remove them. The coordinator tree sets the parent and removes children itself |
 | `TabBarAnimationDelegate` | Not public. Set your delegate as `TabBarCoordinator.delegate` |
 | `NavigationAnimationDelegate.setupPopGestureRecognizer(for:)`, `handleInteractivePopGestureRecognizer(_:)` and `gestureRecognizerShouldBegin(_:)` | Not available. Override `velocityThreshold` or `transitionProgressThreshold` to change when swiping back succeeds |
+
+### Windows
+
+A scene delegate that makes the window itself works as before. It retains the window and the coordinator, and calls:
+
+```swift
+coordinator.setRoot(for: window)
+```
+
+XCoordinator has no coordinator for the window or its scene. Here a `SceneCoordinator` can take them over, so that a route can replace the content of the window or close the scene. It makes the window, and its initial route shows the coordinator:
+
+```swift
+case .library:
+    return .show(LibraryCoordinator())
+```
+
+The scene delegate then creates and retains only the scene coordinator. An `AppCoordinator` above it opens, activates and closes scenes. The [README](../README.md#uikit) has a complete example.
+
+Coordinators of your own that are called `AppCoordinator` or `SceneCoordinator` can keep their names: inside your module they hide those of the library, which are then `UIKitCoordinator.AppCoordinator` and `UIKitCoordinator.SceneCoordinator`.
 
 ### Animations
 
@@ -153,6 +175,19 @@ case .openArticle(let identifier):
 - **An animation needs a transition.** Pushing a view controller on the navigation controller yourself uses UIKit's animation, even if you set a `ViewControllerAnimation` as its `transitioningDelegate`. Popping it uses the dismissal animation in any case. Keeping the delegate ready for such a push would disable UIKit's gestures for swiping back.
 - **The velocity needed to swipe back** depends on the width of the navigation controller's view, not on the width of the screen.
 
+## From swift-coordinator 0.1.0
+
+Nothing changes on AppKit. On UIKit, a transition can now be performed on a window scene or the application too, not only on a view controller. So the generic parameter of `Transition`, and the associated type of `TransitionProtocol`, are called `Target` instead of `ViewController`. `context.viewController` stays.
+
+| 0.1.0 | Now |
+|---|---|
+| `extension Transition where ViewController: …` | `extension Transition where Target: …`. The old name still compiles, with a warning that offers the fix. It will be removed before 1.0 |
+| `where SomeTransition.ViewController == …` in code that is generic over `TransitionProtocol` | `where SomeTransition.Target == …`. The old name does not compile |
+| `class MyCoordinator<SomeTransition: TransitionProtocol>: ViewCoordinator<MyRoute, SomeTransition>` | Add `where SomeTransition.Target: UIViewController` |
+| A type of your own that implements `TransitionProtocol`, and names its `ViewController` | Name it `Target`. Where only `perform(on:with:completion:)` tells the type, there is nothing to change |
+
+`ViewCoordinator` now inherits from `Coordinator`, which it shares with the new `SceneCoordinator` and `AppCoordinator`. Subclasses and their overrides stay the same.
+
 ## `Transition<…>` inside a coordinator
 
 In a coordinator class, `Transition` is the class's generic parameter and hides the struct of the same name. This does not compile:
@@ -174,4 +209,4 @@ final class MapCoordinator: ViewCoordinator<MapRoute, MapTransition> {
 }
 ```
 
-The library has typealiases for the common cases: `BasicViewTransition` on both platforms, `ViewTransition`, `SceneTransition`, `BasicSceneTransition` and `AppTransition` on AppKit, and `NavigationTransition`, `SplitTransition`, `TabBarTransition` and `PageTransition` on UIKit.
+The library has typealiases for the common cases: `BasicViewTransition` on both platforms, `ViewTransition`, `SceneTransition`, `BasicSceneTransition` and `AppTransition` on AppKit, and `NavigationTransition`, `SplitTransition`, `TabBarTransition`, `PageTransition`, `SceneTransition` and `AppTransition` on UIKit.

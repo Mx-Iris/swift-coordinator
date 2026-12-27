@@ -104,10 +104,62 @@ let libraryCoordinator = LibraryCoordinator()
 
 ### UIKit
 
+Create a scene coordinator in the scene delegate. It makes the window, and its initial route fills it before the window is first drawn. The app coordinator, kept by the application delegate, is the parent of all scene coordinators and opens further windows:
+
 ```swift
 import UIKit
 import UIKitCoordinator
 
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene,
+              let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+        let sceneCoordinator = LibrarySceneCoordinator(windowScene: windowScene, initialRoute: .library)
+        appDelegate.appCoordinator.addChild(sceneCoordinator)
+        window = sceneCoordinator.window
+    }
+}
+
+enum SceneRoute: Routable {
+    case library
+    case close
+}
+
+final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransition> {
+    override func prepareTransition(for route: SceneRoute) -> SceneTransition {
+        switch route {
+        case .library:
+            return .show(LibraryCoordinator())
+        case .close:
+            return .close()
+        }
+    }
+}
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    let appCoordinator = LibraryAppCoordinator()
+}
+
+enum AppRoute: Routable {
+    case newWindow
+}
+
+final class LibraryAppCoordinator: AppCoordinator<AppRoute> {
+    override func prepareTransition(for route: AppRoute) -> AppTransition {
+        switch route {
+        case .newWindow:
+            return .openScene()
+        }
+    }
+}
+```
+
+Inside the window, a coordinator for a container view controller takes over:
+
+```swift
 enum LibraryRoute: Routable {
     case list
     case detail(title: String)
@@ -163,11 +215,22 @@ final class SettingsViewController: UIViewController {
 }
 ```
 
-Create the coordinator in the scene delegate, keep it there, and make it the root of the window:
+The two delegates replace those of Xcode's app template. Delete the template's storyboard together with the settings that name it, or UIKit makes a window of its own from it. For more than one window, also turn on `UIApplicationSupportsMultipleScenes` in the scene manifest of the Info.plist; `appCoordinator.trigger(.newWindow)` then opens one.
+
+An app with a single window needs no app coordinator. Its scene delegate keeps the scene coordinator itself:
 
 ```swift
-let libraryCoordinator = LibraryCoordinator()
-libraryCoordinator.setRoot(for: window)
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private var sceneCoordinator: LibrarySceneCoordinator?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let sceneCoordinator = LibrarySceneCoordinator(windowScene: windowScene, initialRoute: .library)
+        self.sceneCoordinator = sceneCoordinator
+        window = sceneCoordinator.window
+    }
+}
 ```
 
 ### View models
@@ -243,10 +306,10 @@ These are available on both platforms:
 | `.route(_:on:)`, `.trigger(_:on:)` | Hands over to another coordinator, or to any router |
 | `.none()` | Does nothing |
 
-A transition not in the library is a closure. It receives a context, with the coordinator's view controller and the options, and a completion. It must call the completion exactly once on every path, early returns included, and after any animation has ended:
+A transition not in the library is a closure. It receives a context, with what the coordinator works on and the options, and a completion. It must call the completion exactly once on every path, early returns included, and after any animation has ended:
 
 ```swift
-extension Transition where ViewController: UINavigationController {
+extension Transition where Target: UINavigationController {
     static func scrollToTop() -> Self {
         Self { context, completion in
             let scrollView = context.viewController.topViewController?.viewIfLoaded as? UIScrollView
@@ -257,6 +320,8 @@ extension Transition where ViewController: UINavigationController {
 }
 ```
 
+On UIKit, `Target` is the type of what the coordinator works on: a view controller, a window scene (`context.windowScene` and `context.window`) or the application (`context.application`).
+
 On AppKit the closure is the same, `presentables:` has no default value, and the context also has a `windowController`. Both controllers are optional there. `context.viewController` falls back to the window controller's content view controller when it is read, so a later step of `.multiple` sees what an earlier one installed.
 
 A custom transition that shows something passes it as `presentables:` and calls `presentable.notifyPresented(from:)` once it is shown.
@@ -264,7 +329,7 @@ A custom transition that shows something passes it as `presentables:` and calls 
 ### What the library guarantees
 
 - **A completion is called exactly once.** A transition closure that drops its completion or calls it twice is reported: with an assertion in debug builds, with a fault in the log otherwise.
-- **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. One that already has a parent stays with it. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when a navigation controller has shown another view controller.
+- **Child coordinators manage themselves.** Coordinators a transition shows become children before it starts and stay children while it runs. One that already has a parent stays with it. Children that have left the screen are removed when a transition completes, on AppKit also when their window closes, and on UIKit also when their scene disconnects or a navigation controller has shown another view controller.
 - **A coordinator has one parent.** `addChild(_:)` moves it from the one it had, together with its own children. What `.route(_:on:)` shows belongs to the coordinator it hands over to.
 - **You decide what stays.** A child is removed only when its `isRemovableFromParent` is `true`. Override it to keep a coordinator whose content is off screen on purpose, such as a window hidden for reuse. The override must not load a view or a window.
 - **The initial route runs in the initializer**, before it returns. A subclass must set up everything `prepareTransition(for:)` uses before it calls `super.init`.
@@ -380,23 +445,38 @@ The closure receives the saved route, or `nil` when none was saved or it no long
 
 ## UIKit
 
-| Root view controller | Coordinator | Its own transitions |
+| Works on | Coordinator | Its own transitions |
 |---|---|---|
+| The application, `UIApplication` | `AppCoordinator` | `openScene(userActivity:role:options:)`, `activateScene(_:)`, `closeScene(_:)` |
+| A `UIWindowScene` and its window | `SceneCoordinator<Route, SceneTransition>` | `show(_:)` for the content of the window, `close()` |
 | `UINavigationController` | `NavigationCoordinator` | `push`, `pop`, `pop(to:)`, `popToRoot`, `set` |
 | `UISplitViewController` | `SplitCoordinator` | `set(_:for:)`, `show(_:)` and `hide(_:)` for a column, `set` |
 | `UITabBarController` | `TabBarCoordinator` | `set`, `select(_:)`, `selectItem(at:)` |
 | `UIPageViewController` | `PageCoordinator` | `set(_:_:direction:)` |
-| Any other | `ViewCoordinator<Route, BasicViewTransition>` | |
+| Any other view controller | `ViewCoordinator<Route, BasicViewTransition>` | |
 
-`.show(_:)` and `.showDetail(_:)` show a view controller the way the surrounding container does, and present it when there is none that takes it. A navigation controller does not push another one, for example: that goes to the split view controller around it, or is presented.
+Of the shared transitions, `embed` needs a coordinator that works on a view controller, and `present` and `dismiss` also work in a `SceneCoordinator`, from the root view controller of its window. The others work everywhere.
+
+On a view controller, `.show(_:)` and `.showDetail(_:)` show another one the way the surrounding container does, and present it when there is none that takes it. A navigation controller does not push another one, for example: that goes to the split view controller around it, or is presented.
 
 Transitions complete when their animation has ended, and at once without animation. Only the split view controller's always complete at once, because UIKit does not report their end. While a navigation controller performs a custom animation, UIKit puts off every change to its stack until that has ended; such a transition completes after it has been made, and those after it wait for that. `duration` and `timingFunction` in `TransitionOptions` have no effect on UIKit.
+
+### Scenes
+
+Only the system creates scenes. `.openScene()` asks it for one, and the scene delegate then creates the coordinator, as in [Getting started](#uikit). To tell the new scene what to show, pass a `userActivity`: the scene delegate finds it in `connectionOptions.userActivities`.
+
+- **Create one coordinator for each scene, and retain it**, through a parent or in the scene delegate. To use a window of your own, pass it as `window:`.
+- **Disconnected does not mean closed.** The system also disconnects scenes in the background to reclaim memory. Either way the scene coordinator removes its children and leaves its parent. When the user comes back, the system connects a new scene, and the scene delegate creates a new coordinator for it. Do not keep the old one: it keeps the window and its content in memory.
+- **Requests can be refused.** An iPhone does not open, activate or close scenes on request. The library then logs a warning and completes the transition, so the next step of `.multiple` still runs.
+- **A closed scene disconnects after the transition has completed.** On an iPad that takes about a second, but can take much longer when the scene is in the background. The coordinator stays with its scene until then. To have a background scene closed at once, activate it first.
+
+An app that makes its window itself can do without a `SceneCoordinator`: it keeps the coordinator of the content, and calls `libraryCoordinator.setRoot(for: window)`.
 
 ### Presenting needs a window
 
 UIKit refuses to present from a view controller that is not in a window, or that is already presenting. The library then logs a warning and completes the transition without calling `presented(from:)`, so the next step of `.multiple` still runs.
 
-An initial route therefore cannot present: it runs before the coordinator's view controller is in a window. Trigger such a route after `setRoot(for:)`, once the window is visible.
+The initial route of a coordinator that works on a view controller therefore cannot present: it runs before the view controller is in a window. Trigger such a route later, once the window is visible. A `SceneCoordinator` can present only after a `.show(_:)`.
 
 Changes to a navigation stack or to the pages of a page view controller work outside a window, but without animation.
 

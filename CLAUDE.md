@@ -41,7 +41,7 @@ xcodebuild build -scheme swift-coordinator-Package -destination 'generic/platfor
 | `RxCoordinator` | `SwiftCoordinator`, both platform modules, RxSwift, RxCocoa | Reactive extensions, the same on both platforms. Product |
 | `SwiftCoordinatorTests` | | Router defaults, and the core module's import boundary |
 | `AppKitCoordinatorTests` | | Headless; never order windows in unless guarded by `XCTSkip` |
-| `UIKitCoordinatorTests` | | Behavior that needs no window; must not create a `UIWindow` |
+| `UIKitCoordinatorTests` | | Behavior that needs no window; must not create a `UIWindow`, nor touch `UIApplication.shared`, which is `nil` there |
 | `RxCoordinatorTests` | | The Rx bindings, without platform branches in the tests themselves |
 | `TestHost/` (Xcode project) | the package, by relative path | `UIKitCoordinatorHostedTests`: behavior that needs a window |
 
@@ -75,16 +75,19 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 
 ### UIKit
 
-- **`Transition<ViewController>`** — the same closure shape. `Context.viewController` is not optional: a UIKit transition always has a host. It also carries `animation`, which an interactive transition drives. Aliases: `BasicViewTransition`, `NavigationTransition`, `SplitTransition`, `TabBarTransition`, `PageTransition`.
-- **`ViewPresentable`** — `viewController: UIViewController`; adopted by `UIViewController`, `ViewCoordinator`, `RedirectionRouter`. `UIWindow` is a bare `Presentable`.
-- **`ViewCoordinator<Route, Transition>`** — the base class; there is no `Coordinator` without a view controller. Subclasses: `NavigationCoordinator`, `SplitCoordinator`, `TabBarCoordinator`, `PageCoordinator`, each generic over `Route` only.
+- **`Transition<Target>`** — the same closure shape, around the one object it is performed on: a view controller, a `UIWindowScene` or the `UIApplication`. `Context.target` is never optional; constrained extensions add `viewController`, `windowScene` and `window`, and `application`. It also carries `animation`, which an interactive transition drives. Aliases: `BasicViewTransition`, `NavigationTransition`, `SplitTransition`, `TabBarTransition`, `PageTransition`, `SceneTransition`, `AppTransition`. `Transition.ViewController` is a deprecated alias of `Target`, to be removed before 1.0.
+- **`ViewPresentable`** (`viewController: UIViewController`; adopted by `UIViewController`, `ViewCoordinator`, `RedirectionRouter`) and **`ScenePresentable`** (`windowScene: UIWindowScene`; adopted by `UIWindowScene`, `SceneCoordinator`). `UIWindow` is a bare `Presentable`.
+- **`Coordinator<Route, Transition>`** — base class: triggering, performing, completed routes. Its `init()` is internal. Each direct subclass overrides the internal `transitionTarget`, the object to perform on, and calls `performInitialRoute(_:)` or `performInitialTransition(_:)` at the end of its initializers, not from `init()`, which runs before the subclass is set up.
+  - **`ViewCoordinator`** — holds a typed `rootViewController`. Subclasses: `NavigationCoordinator`, `SplitCoordinator`, `TabBarCoordinator`, `PageCoordinator`, each generic over `Route` only.
+  - **`SceneCoordinator`** — holds a typed `rootWindowScene` and the one `window` with its content. Created in the scene delegate, since only the system creates scenes.
+  - **`AppCoordinator<Route>`** — works on `AppTransition`; the parent of the scene coordinators, which the scene delegate adds with `addChild(_:)`.
 - **Animations** — `ViewControllerAnimation` pairs a presentation and a dismissal `TransitionAnimation`, and is set as the `transitioningDelegate` of the view controller shown. Implementations: `StaticTransitionAnimation`, `InteractiveTransitionAnimation`, `InterruptibleTransitionAnimation`. `ViewCoordinator.registerInteractiveTransition(…)` connects a gesture recognizer.
 - **Delegates** — `NavigationAnimationDelegate` (public, subclassable) and `TabBarAnimationDelegate` (internal) are the delegates of the containers. They look up the animation set on the view controller, and forward to the application's delegate.
 
 ### Adding a route flow
 
 1. Define a `Routable` enum.
-2. Subclass the coordinator for the root: `ViewCoordinator`, `SceneCoordinator` or `AppCoordinator` on AppKit; `NavigationCoordinator`, `SplitCoordinator`, `TabBarCoordinator`, `PageCoordinator` or `ViewCoordinator` on UIKit.
+2. Subclass the coordinator for the root: `ViewCoordinator`, `SceneCoordinator` or `AppCoordinator`; on UIKit also `NavigationCoordinator`, `SplitCoordinator`, `TabBarCoordinator` or `PageCoordinator`.
 3. Override `prepareTransition(for:)` and return a transition from a factory method.
 
 ## Key Invariants (do not break)
@@ -104,8 +107,8 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 - **Every removal goes through `CoordinatorNode.detach(_:)`** (moving to another parent is not one), which ends the holds, clears the child's own subtree and then its `parent`. Children are compared by identity (`===`); `identifier` is only a debugging label.
 - **Completed-route reporting**: everything that finishes a route (`trigger`, the initial route, `.route(_:on:)`, on UIKit also an interactive transition that was not cancelled) calls the internal `Coordinating.finishTransition(for:)`: first the `completeTransition(for:)` hook, then `CoordinatorNode.reportCompletedRoute(_:)`, which cannot be overridden. So an override that skips `super` cannot cut observers off. `completedRoutes()` and the Rx relay both register through the observer list.
 - **`presented(from:)` must stay off `Presentable`.** View and window controllers adopt `Presentable` in a library extension, and a requirement there binds statically for every subclass, so no subclass implementation would ever be called. Library code goes through `notifyPresented(from:)`, never a direct call. On the coordinators and `RedirectionRouter`, the `PresentationObserving` conformance on the class declaration and the `open func presented(from:)` in the class body are both load-bearing; moved to an extension, overrides stop compiling or stop being reached. Do not make these protocols `@objc`: that adds unprefixed selectors to every system controller and misses generic view controllers. See `docs/PresentationCallbackDispatch.md`.
-- **The initial route runs synchronously in the initializer**, so it cannot do what needs a visible window: a sheet or popover on AppKit, any `present` on UIKit.
-- **A concrete coordinator's `rx` is declared in a class extension**: of `Coordinator` on AppKit, of `ViewCoordinator` on UIKit. Coordinators are `NSObject`s, which RxSwift gives an `rx` through a protocol extension, and `Router` has one in this module. Only a member of the class itself takes precedence over both; in an extension of `Coordinating` it would be ambiguous.
+- **The initial route runs synchronously in the initializer**, so it cannot do what needs a visible window: a sheet or popover on AppKit, any `present` on UIKit. In a UIKit `SceneCoordinator`, whose window exists by then, `.show(_:)` makes it visible.
+- **A concrete coordinator's `rx` is declared in a class extension**, of `Coordinator`, for all coordinators of both platforms. Coordinators are `NSObject`s, which RxSwift gives an `rx` through a protocol extension, and `Router` has one in this module. Only a member of the class itself takes precedence over both; in an extension of `Coordinating` it would be ambiguous.
 - **Inside a coordinator class, `Transition` is the generic parameter**, which hides the struct. `Transition<X>` does not compile there; use a typealias.
 
 ### AppKit
@@ -130,12 +133,18 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 ### UIKit
 
 - **Only `TestHost` may create a `UIWindow`.** Without a host application that brings the test process down. In the hosted tests every wait has a deadline (`HostedTestCase`).
+  - `hostWindowScene()` returns the scene the app started with, for windows of a test's own. Do not take one from `connectedScenes`: scenes the test has opened itself, or an earlier run has left open, are among them.
+  - `openScene(connecting:)` opens another scene, runs the closure where an app creates its scene coordinator, and closes the scene after the test. It returns the session's identifier: a reference to the scene can keep its windows alive, and hide a leak. Use `openScene(requestedBy:connecting:)` when the test asks for the scene itself.
 - **`trigger` and `performTransition` capture the coordinator strongly** until the transition ends. A coordinator that dismisses itself is dropped by its parent in the pruning step, often its only owner, and the rest of the completion still has to run.
 - **Pruning goes up to the root** (`removeChildrenIfNeededUpToRoot()`): a coordinator that dismisses itself, or is popped by the user, leaves the screen without its parent performing a transition. It runs after each transition and in the navigation controller's `didShow`.
 - **A coordinator never becomes a child of its own descendant**: `CoordinatorNode` refuses it, and `holdChildren(of:)` skips the coordinator itself and its ancestors, which `.route(_:on:)` can list among the presentables. Holds on both platforms.
 - **UIKit drops the completion handler of what it refuses.** `present` outside a window or while already presenting, and a page change it ignores, never call it. The library must notice and complete the transition itself, with a warning and without `presented(from:)`. A postponed presentation, such as one right after a `dismiss`, looks the same as a refused one when `present` returns (`presentingViewController` is `nil`), so do not decide at that point. `HostSmokeTests` pins this behavior of UIKit.
 - **Presenting what is already presented raises an exception**, as do pushing what is on the stack, popping to what is not, and selecting a view controller that is not a tab. Check first, warn and complete.
 - **What `.show` and `.showDetail` lead to is found out first** (`showingContainer(for:action:)`), because the container UIKit asks can hand over to another one, or present, with a `nil` completion and without checking anything. A navigation controller passes another navigation controller on to the container around it. A collapsed split view controller without a column style presents for `show`, and has the primary view controller show a detail. Where UIKit would present, the library does. It leaves the choice to UIKit only when nothing public tells: a split view controller's delegate can take over, and a navigation controller in a collapsed one can be allowed to push another.
+- **`SceneCoordinator.isRemovableFromParent` looks only at whether the scene has disconnected**, recorded from `UIScene.didDisconnectNotification`. Not at `activationState`: that is `.unattached` while the scene is connecting too, and a coordinator just created would be pruned.
+- **A scene refers to its coordinator's window only weakly** (`UIWindowScene.coordinatorWindow`, which transitions find the window through, since the key window can be another one). After a scene has disconnected, nothing in the library but the coordinator itself may retain the window: UIKit leaves the content in it, so all of it would stay in memory.
+- **A scene request ends with an error or with the release of its error handler.** UIKit reports no success, but always releases the handler once it is done with the request. So every request goes through `SceneRequest`, and its `FallbackCompletion` is captured by that handler and nowhere else: another reference would keep the transition from ever completing. The end of closing a scene comes *before* it disconnects.
+- **`openScene`, `activateScene` and `closeScene` have no `presentables`.** The coordinator of a new scene does not exist yet, and what is listed is adopted and held: activating a scene would give its coordinator a parent the scene delegate has not chosen, and closing one would keep its coordinator from being pruned.
 - **`setRoot(for:)` ends the new root's own presentation first**, for the same reason as on AppKit. UIKit can take the view of a sheet off the screen only after the method has returned, on Mac Catalyst a second time when the sheet's own window is released after the dismissal's completion. The root is set again after that.
 - **Outside a window, navigation stacks and pages change without animation.** UIKit postpones an animated stack change to the next layout pass, which does not come, and later changes with it. The transition would complete before anything has changed, and the coordinator shown would be pruned.
 - **UIKit makes changes to a container later, or not at all, while another transition is in progress.** A navigation controller performing a push that cannot be preempted (any custom animation) puts off every change, also one without animation, until that has ended; one being presented may refuse it. The transition coordinator found after the change can then be the earlier transition's. Pushes, pops, `set`, `show`, `showDetail` and tab changes therefore all go through `ContainerChange`, which records the transition coordinators before the change and then decides:
@@ -180,6 +189,8 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 ### UIKit
 
 - `Transition+Init.swift` — `show(_:)`, `showDetail(_:)`; present when no container handles them
+- `Scene/SceneTransition.swift` — `show(_:)` for the content of the window, `close()`, and `present`, `presentOnRoot`, `dismiss`, `dismissToRoot` from the window's root view controller
+- `App/AppTransition.swift` — `openScene(userActivity:role:options:)`, `activateScene(_:)`, `closeScene(_:)`
 - `Navigation/NavigationTransition.swift` — `push`, `pop`, `pop(to:)`, `popToRoot`, `set`
 - `Split/SplitTransition.swift` — `set(_:)`, `set(_:for:)`, `show(_:)` and `hide(_:)` for a column. UIKit reports the end of none, so they complete at once
 - `Tab/Transition+TabBar.swift` — `set`, `select(_:)`, `selectItem(at:)`
@@ -193,7 +204,7 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 ## Documentation
 
 - `README.md` — for users of the library.
-- `docs/MigratingToSwiftCoordinator.md` — name tables and changed behavior for code coming from CocoaCoordinator or XCoordinator. Update it when a public name changes before 0.1.0.
+- `docs/MigratingToSwiftCoordinator.md` — name tables and changed behavior for code coming from CocoaCoordinator, XCoordinator or an earlier release. Update it when a public name changes.
 - `docs/PresentationCallbackDispatch.md` — why `presented(from:)` never reached subclasses, and why the fix is a separate protocol.
 - `docs/AppKitSemanticsCorrections.md` — four places where UIKit semantics had been carried over to AppKit by mistake.
 - `docs/ReviewAdjudications.md` — review findings that were decided against, with the reasons. Read it before a review and do not report them again.

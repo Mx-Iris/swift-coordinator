@@ -97,11 +97,10 @@ public struct ReactiveCoordinator<Route: Routable> {
     }
 }
 
-// Both entry points are class extensions on purpose. Coordinators are `NSObject`s, which
-// RxSwift gives an `rx` of its own through a protocol extension, and `Router` has one above.
-// A member of the class itself always takes precedence over both.
-
-#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+// A class extension on purpose. Coordinators are `NSObject`s, which RxSwift gives an `rx` of
+// its own through a protocol extension, and `Router` has one above. A member of the class itself
+// always takes precedence over both. `Coordinator` is the base class of every coordinator on
+// both platforms, each of which has its own.
 
 extension Coordinator {
     /// Use this to access the reactive extensions of coordinators. It also offers the
@@ -110,18 +109,6 @@ extension Coordinator {
         ReactiveCoordinator(self)
     }
 }
-
-#elseif canImport(UIKit)
-
-extension ViewCoordinator {
-    /// Use this to access the reactive extensions of coordinators. It also offers the
-    /// router's `trigger` binders, which a coordinator's `rx` would otherwise hide.
-    public var rx: ReactiveCoordinator<Route> {
-        ReactiveCoordinator(self)
-    }
-}
-
-#endif
 
 extension ReactiveCoordinator {
     /// A binder that triggers every route it receives on the coordinator; see

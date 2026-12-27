@@ -2,12 +2,60 @@
 
 import Testing
 
-// The "Getting started › UIKit" example of README.md. Keep the two the same.
+// The "Getting started › UIKit" examples of README.md, one after the other. Keep the two the same.
 
 // README example begins
 import UIKit
 import UIKitCoordinator
 
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene,
+              let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+        let sceneCoordinator = LibrarySceneCoordinator(windowScene: windowScene, initialRoute: .library)
+        appDelegate.appCoordinator.addChild(sceneCoordinator)
+        window = sceneCoordinator.window
+    }
+}
+
+enum SceneRoute: Routable {
+    case library
+    case close
+}
+
+final class LibrarySceneCoordinator: SceneCoordinator<SceneRoute, SceneTransition> {
+    override func prepareTransition(for route: SceneRoute) -> SceneTransition {
+        switch route {
+        case .library:
+            return .show(LibraryCoordinator())
+        case .close:
+            return .close()
+        }
+    }
+}
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    let appCoordinator = LibraryAppCoordinator()
+}
+
+enum AppRoute: Routable {
+    case newWindow
+}
+
+final class LibraryAppCoordinator: AppCoordinator<AppRoute> {
+    override func prepareTransition(for route: AppRoute) -> AppTransition {
+        switch route {
+        case .newWindow:
+            return .openScene()
+        }
+    }
+}
+// README example ends
+
+// README example begins
 enum LibraryRoute: Routable {
     case list
     case detail(title: String)
@@ -62,6 +110,26 @@ final class SettingsViewController: UIViewController {
     }
 }
 // README example ends
+
+/// A name space, because the app with a single window has a `SceneDelegate` too.
+private enum SingleWindowExample {
+    // README example begins
+    final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+        var window: UIWindow?
+        private var sceneCoordinator: LibrarySceneCoordinator?
+
+        func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+            guard let windowScene = scene as? UIWindowScene else { return }
+            let sceneCoordinator = LibrarySceneCoordinator(windowScene: windowScene, initialRoute: .library)
+            self.sceneCoordinator = sceneCoordinator
+            window = sceneCoordinator.window
+        }
+    }
+    // README example ends
+}
+
+// Only UIKit creates scenes, and there is no application here, so the delegates and the
+// coordinators of the scene and the application are only compiled.
 
 @MainActor
 @Suite("README example")
