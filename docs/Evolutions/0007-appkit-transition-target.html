@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Draft - AppKit 端的 Transition 改成单个参数</title>
+<title>0007 - AppKit 端的 Transition 改成单个参数</title>
 <style id="proposal-page-style">
 /* Evolution proposal page, shared style (style A, "Apple documentation").
    The source is ProposalPage.css next to the proposals. Pages do not link it: Quick Look
@@ -177,13 +177,13 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <div class="page">
 
 <header class="doc-header">
-  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">Draft</span></p>
-  <h1><span class="proposal-number">Draft</span> AppKit 端的 Transition 改成单个参数</h1>
+  <p class="eyebrow"><span class="crumb">swift-coordinator</span><span class="crumb">Evolutions</span><span class="crumb">0007</span></p>
+  <h1><span class="proposal-number">0007</span> AppKit 端的 Transition 改成单个参数</h1>
   <dl class="meta">
-    <div><dt>状态</dt><dd><span class="status status-in-progress">In Progress</span></dd></div>
+    <div><dt>状态</dt><dd><span class="status status-implemented">Implemented</span></dd></div>
     <div><dt>最后更新</dt><dd>2026-12-28</dd></div>
     <div><dt>项目类型</dt><dd>库</dd></div>
-    <div><dt>原文</dt><dd><code>draft-appkit-transition-target.md</code></dd></div>
+    <div><dt>原文</dt><dd><code>0007-appkit-transition-target.md</code></dd></div>
   </dl>
 </header>
 
@@ -393,7 +393,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <li>验收：RV 的 macOS scheme 编译 → 退出码 0；<code>RuntimeViewerAppUITests</code> 失败的条目不多于改动前</li>
 <li>证据：17 个文件，加 61 行、减 59 行，全部照对照表改完；macOS scheme（不签名）编译 → 退出码 0；iOS scheme 编译 → 退出码 0，协调器代码没有弃用警告；<code>RuntimeViewerAppUITests</code> 345 条，失败的 5 条与改动前是同一批。把 3.1.0 合进试迁分支后，与原版 3.1.0 走同样步骤对比界面，没有差别</li></ul>
 </li>
-<li><strong>发布 0.3.0</strong> —— 排在 RV 3.1.0 发布之后，发布前再请用户确认；README 的依赖版本届时改成 0.3.0
+<li><strong>发布 0.3.0</strong> —— 排在 RV 3.1.0 发布之后；README 的依赖版本改成 0.3.0，RV 紧接着换过去
 <ul>
 <li>依赖：步骤 4</li>
 <li>验收：空目录新建一个依赖 <code>from: "0.3.0"</code> 的包，声明一个窗口协调器并编译 → 退出码 0</li>
@@ -510,13 +510,13 @@ extension Transition {
 <ul>
 <li><strong>合并两端的 <code>Transition</code></strong>：形状相同后，结构体本身可以搬进 <code>CoordinatorSupport</code>，动画与参与者留在 UIKit 端。</li>
 <li><strong>打开 scene 失败时告诉调用方</strong>：UIKit 端的 <code>.openScene(…)</code> 失败只记警告。RV 为文件开新窗口时要据此取消预留、弹出提示，所以还不能换用；加一个可选的失败回调不破坏已有代码。</li>
-<li><strong>RV 正式迁移</strong>：3.1.0 之后，与 iOS 端改用 <code>SceneCoordinator</code>、<code>AppCoordinator</code> 一起做，依赖要求改成 <code>from: "0.3.0"</code>。</li></ul>
+<li><strong>RV 的 iOS 端改用 <code>SceneCoordinator</code> 与 <code>AppCoordinator</code></strong>：等上一条做完再另起提案。</li></ul>
 </section>
 
 <section id="log">
 <h2>决策日志</h2>
 <details>
-<summary>11 条</summary>
+<summary>12 条</summary>
 <div class="details-body">
 <div class="table-wrap">
 <table>
@@ -533,6 +533,7 @@ extension Transition {
 <tr><td class="numeric">2026-12-27</td><td>「没加载过的窗口」换成会计数的替身</td><td>原来的写法用不存在的 nib，窗口被加载了也看不出来；0.1.0 就有的一条同类测试一并改掉</td></tr>
 <tr><td class="numeric">2026-12-28</td><td>0.3.0 先看过 RV 的界面再决定发布</td><td>用户决定；界面已对比完，没有差别</td></tr>
 <tr><td class="numeric">2026-12-28</td><td>实现完成，待用户验收</td><td>自审三轮，最后一轮没有问题；留在功能分支上，等 RV 3.1.0 发布后合进 <code>main</code></td></tr>
+<tr><td class="numeric">2026-12-28</td><td>Implemented</td><td>用户看过界面对比后放行发布；随 0.3.0 合进 <code>main</code>，取号 0007。配套文档是 README 与迁移指南；没有新术语要登记</td></tr>
 </tbody>
 </table>
 </div>

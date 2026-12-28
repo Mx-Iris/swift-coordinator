@@ -12,4 +12,4 @@
 | 0004 | [swift-coordinator：AppKit 与 UIKit 共用的协调器库](0004-swift-coordinator.md) | Implemented |
 | 0005 | [UIKit 端的 SceneCoordinator 与 AppCoordinator](0005-uikit-scene-coordinator.md) | Implemented |
 | 0006 | [两端的示例 app 与 SwiftCoordinator workspace](0006-example-apps.md) | Implemented |
-| draft | [AppKit 端的 Transition 改成单个参数](draft-appkit-transition-target.md) | In Progress |
+| 0007 | [AppKit 端的 Transition 改成单个参数](0007-appkit-transition-target.md) | Implemented |

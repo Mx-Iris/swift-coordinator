@@ -1,13 +1,13 @@
-# Draft - AppKit 端的 Transition 改成单个参数
+# 0007 - AppKit 端的 Transition 改成单个参数
 
-- **状态**: In Progress
+- **状态**: Implemented
 - **作者**: JH
 - **创建日期**: 2026-12-27
 - **最后更新**: 2026-12-28
 - **所属愿景**: 无
-- **关联提案**: 前序：[UIKit 端的 SceneCoordinator 与 AppCoordinator](0005-uikit-scene-coordinator.md)，UIKit 端在那里改成 `Transition<Target>`。RuntimeViewer（下称 RV）的正式迁移排在它 3.1.0 发布之后，另行起草
+- **关联提案**: 前序：[UIKit 端的 SceneCoordinator 与 AppCoordinator](0005-uikit-scene-coordinator.md)，UIKit 端在那里改成 `Transition<Target>`。RuntimeViewer（下称 RV）的正式迁移见它仓库里的《升级到 swift-coordinator 0.3.0》
 - **实现分支 / PR**: `feature/appkit-transition-target`
-- **配套文档**: README、`docs/MigratingToSwiftCoordinator.md` 的对应小节
+- **配套文档**: [README](../../README.md)、[迁移指南](../MigratingToSwiftCoordinator.md#from-swift-coordinator-020)
 - **网页版**: 同目录同名的 `.html`
 
 ## 摘要
@@ -235,7 +235,7 @@ C1. **检查点：全平台（完成）** —— 依赖：步骤 3
      - 分栏、导出步骤、弹出层的行为不变
    - 验收：RV 的 macOS scheme 编译 → 退出码 0；`RuntimeViewerAppUITests` 失败的条目不多于改动前
    - 证据：17 个文件，加 61 行、减 59 行，全部照对照表改完；macOS scheme（不签名）编译 → 退出码 0；iOS scheme 编译 → 退出码 0，协调器代码没有弃用警告；`RuntimeViewerAppUITests` 345 条，失败的 5 条与改动前是同一批。把 3.1.0 合进试迁分支后，与原版 3.1.0 走同样步骤对比界面，没有差别
-5. **发布 0.3.0** —— 排在 RV 3.1.0 发布之后，发布前再请用户确认；README 的依赖版本届时改成 0.3.0
+5. **发布 0.3.0** —— 排在 RV 3.1.0 发布之后；README 的依赖版本改成 0.3.0，RV 紧接着换过去
    - 依赖：步骤 4
    - 验收：空目录新建一个依赖 `from: "0.3.0"` 的包，声明一个窗口协调器并编译 → 退出码 0
    - 证据：
@@ -260,7 +260,7 @@ RV 的界面对比（MacBook，macOS 27.2.1，调试版，两版只差这次试�
 
 - **合并两端的 `Transition`**：形状相同后，结构体本身可以搬进 `CoordinatorSupport`，动画与参与者留在 UIKit 端。
 - **打开 scene 失败时告诉调用方**：UIKit 端的 `.openScene(…)` 失败只记警告。RV 为文件开新窗口时要据此取消预留、弹出提示，所以还不能换用；加一个可选的失败回调不破坏已有代码。
-- **RV 正式迁移**：3.1.0 之后，与 iOS 端改用 `SceneCoordinator`、`AppCoordinator` 一起做，依赖要求改成 `from: "0.3.0"`。
+- **RV 的 iOS 端改用 `SceneCoordinator` 与 `AppCoordinator`**：等上一条做完再另起提案。
 
 ## 决策日志
 
@@ -277,3 +277,4 @@ RV 的界面对比（MacBook，macOS 27.2.1，调试版，两版只差这次试�
 | 2026-12-27 | 「没加载过的窗口」换成会计数的替身 | 原来的写法用不存在的 nib，窗口被加载了也看不出来；0.1.0 就有的一条同类测试一并改掉 |
 | 2026-12-28 | 0.3.0 先看过 RV 的界面再决定发布 | 用户决定；界面已对比完，没有差别 |
 | 2026-12-28 | 实现完成，待用户验收 | 自审三轮，最后一轮没有问题；留在功能分支上，等 RV 3.1.0 发布后合进 `main` |
+| 2026-12-28 | Implemented | 用户看过界面对比后放行发布；随 0.3.0 合进 `main`，取号 0007。配套文档是 README 与迁移指南；没有新术语要登记 |
