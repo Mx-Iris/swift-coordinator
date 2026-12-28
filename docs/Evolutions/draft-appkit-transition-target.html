@@ -391,7 +391,7 @@ details[open] > summary { border-bottom: 1px solid var(--separator); }
 <li>分栏、导出步骤、弹出层的行为不变</li></ul>
 </li>
 <li>验收：RV 的 macOS scheme 编译 → 退出码 0；<code>RuntimeViewerAppUITests</code> 失败的条目不多于改动前</li>
-<li>证据：17 个文件，加 61 行、减 59 行，全部照对照表改完；macOS scheme（不签名）编译 → 退出码 0；iOS scheme 编译 → 退出码 0，协调器代码没有弃用警告；<code>RuntimeViewerAppUITests</code> 345 条，失败的 5 条与改动前是同一批。没有启动 app 看界面</li></ul>
+<li>证据：17 个文件，加 61 行、减 59 行，全部照对照表改完；macOS scheme（不签名）编译 → 退出码 0；iOS scheme 编译 → 退出码 0，协调器代码没有弃用警告；<code>RuntimeViewerAppUITests</code> 345 条，失败的 5 条与改动前是同一批。把 3.1.0 合进试迁分支后，与原版 3.1.0 走同样步骤对比界面，没有差别</li></ul>
 </li>
 <li><strong>发布 0.3.0</strong> —— 排在 RV 3.1.0 发布之后，发布前再请用户确认；README 的依赖版本届时改成 0.3.0
 <ul>
@@ -501,7 +501,7 @@ extension Transition {
 </table>
 </div>
 <p>AppKit 端的转场工厂少了约 20 处判空。两个示例的 <code>BookCoordinator</code> 除弹出层几行外完全相同。</p>
-<p>没做的：RV 只编译和跑测试，没有启动 app 看分栏、导出步骤和弹出层。</p>
+<p>RV 的界面对比（MacBook，macOS 27.2.1，调试版，两版只差这次试迁）：主窗口、切换运行环境、收起侧边栏后查找与定位、单个与批量导出的每一步、5 个 popover、7 个 sheet、设置窗口和词云窗口都看过。截图除用时、时间、端口、光标和悬停高亮外相同，两版导出第二遍的文件内容相同。附加进程的 sheet 有一次点取消没有收起，之后 13 次都正常，没有找到原因。</p>
 </section>
 
 <section id="follow-ups">
@@ -516,7 +516,7 @@ extension Transition {
 <section id="log">
 <h2>决策日志</h2>
 <details>
-<summary>10 条</summary>
+<summary>11 条</summary>
 <div class="details-body">
 <div class="table-wrap">
 <table>
@@ -531,6 +531,7 @@ extension Transition {
 <tr><td class="numeric">2026-12-27</td><td>Accepted，In Progress</td><td>用户让先实现、不发版；做完留在功能分支上</td></tr>
 <tr><td class="numeric">2026-12-27</td><td>一串转场里读内容的时机写明是行为变化</td><td>审查查出 0.2.0 里 <code>.show(_:)</code> 之后的 <code>present</code> 从旧内容弹出，与提案原先的说法不符；在 0.2.0 上用测试证实，写进迁移指南</td></tr>
 <tr><td class="numeric">2026-12-27</td><td>「没加载过的窗口」换成会计数的替身</td><td>原来的写法用不存在的 nib，窗口被加载了也看不出来；0.1.0 就有的一条同类测试一并改掉</td></tr>
+<tr><td class="numeric">2026-12-28</td><td>0.3.0 先看过 RV 的界面再决定发布</td><td>用户决定；界面已对比完，没有差别</td></tr>
 <tr><td class="numeric">2026-12-28</td><td>实现完成，待用户验收</td><td>自审三轮，最后一轮没有问题；留在功能分支上，等 RV 3.1.0 发布后合进 <code>main</code></td></tr>
 </tbody>
 </table>
