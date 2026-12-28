@@ -223,6 +223,7 @@ Each platform module has its own `Coordinating`, `TransitionProtocol`, `Transiti
 ## Documentation
 
 - `README.md` — for users of the library.
+- `docs/EvolutionMap.html` — one page on how the library got here, where it stands and what comes next. Generated from `docs/EvolutionMap.json`: edit that, and generate the page again after a release or when an item under "next" is done.
 - `docs/MigratingToSwiftCoordinator.md` — name tables and changed behavior for code coming from CocoaCoordinator, XCoordinator or an earlier release. Update it when a public name changes.
 - `docs/PresentationCallbackDispatch.md` — why `presented(from:)` never reached subclasses, and why the fix is a separate protocol.
 - `docs/AppKitSemanticsCorrections.md` — four places where UIKit semantics had been carried over to AppKit by mistake.
